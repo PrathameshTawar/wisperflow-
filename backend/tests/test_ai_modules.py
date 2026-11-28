@@ -179,6 +179,8 @@ def test_vision_ocr_entity_extraction():
     summary = data["speech_summary"]
     # Raw extracted text must appear before structured dosage/expiry interpretation
     assert summary.index("Paracetamol 500mg") < summary.index("Dosage text:")
+    assert "pharmacist" in summary.lower()
+    assert "pharmacist" in data["medical_disclaimer"].lower()
 
 
 def test_vision_ocr_unclear_and_mfg_not_confused_with_expiry():
