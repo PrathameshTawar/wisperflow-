@@ -52,10 +52,17 @@ Measured locally on this Windows workstation (`Python 3.12.10`, CPU mode):
 
 ## Safety & Limitations
 
-- **First-Launch Spoken Consent:** On first open (and whenever triggered from the footer **Safety & Consent Notice** button), the app speaks aloud an *"assistance tool only"* warning plus data-sharing notice and requires tapping **Yes, I Agree** or saying **"Yes"** before capturing camera frames.
-- **Drishti is an assistance tool only:** Camera vision can miss potholes, transparent glass doors, or fast-moving vehicles. It must **never** replace a white cane, guide dog, or orientation/mobility training.
+- **First-Launch Spoken & Withdrawable Consent:** On first open (and whenever triggered from the footer **Safety & Consent Notice** button), the app speaks aloud an *"assistance tool only"* warning plus data-sharing notice and requires tapping **Yes, I Agree** or saying **"Yes"** before capturing camera frames. Users can withdraw consent at any time via **Withdraw Consent** or saying **"Withdraw consent"**, which immediately stops cameras and clears stored consent. No frames are saved on the server.
+- **Drishti is an assistance tool only:** Camera vision can miss potholes, transparent glass doors, or fast-moving vehicles. It must **never** replace a white cane, guide dog, or orientation/mobility training. For medicine labels, Drishti never gives dosage advice and reminds users to confirm with a pharmacist or caregiver.
 - **Camera & Audio Privacy:** When `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, or `SARVAM_API_KEY` is configured in `backend/.env`, captured camera frames are sent to Google or Anthropic servers for scene narration, and audio clips are sent to Sarvam AI servers for speech processing. Avoid pointing the camera at sensitive documents or other people's faces while VLM mode is enabled.
 - **No external API keys committed:** Without `GEMINI_API_KEY` or `SARVAM_API_KEY` in `backend/.env`, the app runs entirely locally using `YOLOv8n` + `faster-whisper-base` + browser speech synthesis.
+
+## Roadmap & Defensibility
+
+- **Focused Wedge:** Drishti starts with one high-frequency daily task—spoken reading of Indian medicine and household labels in Hindi, Marathi, and English—with a head-to-head comparison template ([`ml/evaluation/head_to_head_eval.csv`](ml/evaluation/head_to_head_eval.csv)) against Google Lookout and Be My AI.
+- **Next Architecture & Privacy Steps:** Split frontend modules cleanly, add on-device face blur before any frame leaves the phone, support offline/quantized detection and speech models for low-connectivity areas, integrate Bhashini for broader 22-language coverage, and add a remote **family caregiver view** in Hindi/Marathi.
+- **Samvaad Evolution:** Replace OpenCV skin-contour heuristics with a pose-based ISL model trained on public datasets (such as INCLUDE and CISLR) and validated with deaf users before claiming full ISL support.
+- **Institutional Pilots:** Target free distribution to users backed by NGO, blind-school, CSR, and ADIP accessibility pilots rather than competing with free consumer apps on generic scene narration.
 
 ## Demo Video, Screenshots & Wispr Flow Note (To Fill After Recording)
 
