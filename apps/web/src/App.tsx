@@ -700,6 +700,22 @@ export function App() {
     if (!silent) speakText('Gesture camera stopped.');
   }, [speakText]);
 
+  const withdrawConsent = useCallback(() => {
+    stopVisionCamera(true);
+    stopSignCamera(true);
+    hasConsentedRef.current = false;
+    setHasConsented(false);
+    setShowConsentModal(true);
+    try {
+      localStorage.removeItem(CONSENT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    void speakText(
+      'Consent withdrawn. Cameras stopped and no frames are stored. Tap Yes, I Agree or say Yes if you choose to continue.'
+    );
+  }, [stopVisionCamera, stopSignCamera, speakText]);
+
   const flipSignCamera = async () => {
     const nextMode = signFacingMode === 'user' ? 'environment' : 'user';
     setSignFacingMode(nextMode);
@@ -1176,6 +1192,15 @@ export function App() {
       }
       setShowConsentModal(true);
       speakConsentPrompt();
+      return;
+    }
+
+    if (
+      cmd.includes('withdraw consent') ||
+      cmd.includes('revoke consent') ||
+      cmd.includes('remove consent')
+    ) {
+      withdrawConsent();
       return;
     }
 
@@ -1843,13 +1868,13 @@ export function App() {
                 <strong>1. Not a cane or guide-dog replacement:</strong> Drishti can miss potholes, glass doors, stairs, or moving traffic. Always rely on your primary mobility aid.
               </p>
               <p style={{ marginBottom: '0.65rem' }}>
-                <strong>2. Camera &amp; audio processing:</strong>{' '}
+                <strong>2. Camera &amp; audio processing (no frames stored):</strong>{' '}
                 {vlmProvider || sarvamAvailable
-                  ? 'Cloud AI is currently active on this server. Camera frames and microphone audio are sent to Google, Anthropic, or Sarvam servers.'
-                  : 'Currently running local fallback (YOLO + Whisper). When a Gemini, Claude, or Sarvam key is configured, camera frames and voice audio are sent to external servers.'}
+                  ? 'Cloud AI is currently active on this server. Camera frames and microphone audio are processed in memory and sent to Google, Anthropic, or Sarvam servers without saving frames.'
+                  : 'Currently running local fallback (YOLO + Whisper) with zero frames stored. When a Gemini, Claude, or Sarvam key is configured, camera frames and voice audio are sent to external servers.'}
               </p>
               <p style={{ marginBottom: '1rem', color: '#cbd5e1', fontSize: '0.88rem' }}>
-                सहाय एआई केवल एक सहायक टूल है। जारी रखने के लिए <strong>Yes, I Agree</strong> दबाएँ या माइक से <strong>&quot;Yes&quot;</strong> / <strong>&quot;हाँ&quot;</strong> बोलें।
+                सहाय एआई केवल एक सहायक टूल है। जारी रखने के लिए <strong>Yes, I Agree</strong> दबाएँ या माइक से <strong>&quot;Yes&quot;</strong> / <strong>&quot;हाँ&quot;</strong> बोलें। You may withdraw consent at any time.
               </p>
             </div>
 
@@ -1889,6 +1914,18 @@ export function App() {
                 {isListening ? <MicOff size={18} /> : <Mic size={18} />}
                 <span>{isTranscribing ? 'Listening...' : isListening ? 'Stop Mic' : 'Say "Yes" by Voice'}</span>
               </button>
+
+              {hasConsented && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={withdrawConsent}
+                  style={{ borderColor: '#ef4444', color: '#fca5a5' }}
+                >
+                  <Trash2 size={16} />
+                  <span>Withdraw Consent</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -2868,6 +2905,23 @@ export function App() {
           >
             Safety &amp; Consent Notice
           </button>
+          {hasConsented && (
+            <button
+              type="button"
+              onClick={withdrawConsent}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#fca5a5',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                font: 'inherit',
+                marginLeft: '0.75rem',
+              }}
+            >
+              Withdraw Consent
+            </button>
+          )}
         </p>
       </footer>
     </div>
