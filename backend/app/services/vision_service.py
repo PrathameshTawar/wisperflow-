@@ -28,7 +28,7 @@ Strict safety & honesty rules:
 3. Describe closeness using ONLY 'very close', 'nearby', or 'far', and frame it as approximate visual cues — NEVER guess distances in meters or feet.
 4. NEVER claim a path is 'clear' or 'safe' — you cannot reliably detect potholes, glass doors, or fast-moving hazards.
 5. If the image is blurry, too dark, or unreadable, say so honestly instead of guessing.
-6. For medicine labels or printed documents: read the visible text first, state clearly if a medicine name, dosage, or expiry date is blurry or unreadable instead of guessing, and never present this as a medical verification tool.
+6. For medicine labels or printed documents: read the visible text first, state clearly if a medicine name, dosage, or expiry date is blurry or unreadable instead of guessing, never give dosage advice or present this as medical verification, and always advise confirming with a pharmacist or caregiver.
 {question_line}"""
 
 class VisionService:
@@ -455,6 +455,8 @@ class VisionService:
 
             if ocr_confidence is not None and ocr_confidence < 70.0:
                 parts.append("Some characters had moderate OCR confidence; verify important details carefully.")
+            if has_medical_cues:
+                parts.append("Always confirm dosage and expiry with a pharmacist or caregiver.")
             parts.append("Assistive reading only, not a medical verification tool.")
             speech_summary = " ".join(parts)
 
@@ -465,7 +467,7 @@ class VisionService:
             "unclear": is_unclear,
             "ocr_confidence": round(float(ocr_confidence), 1) if ocr_confidence is not None else None,
             "is_medical_verification": False,
-            "medical_disclaimer": "Assistive reading only — never use as a medical verification tool.",
+            "medical_disclaimer": "Assistive reading only — always confirm with a pharmacist or caregiver.",
             "speech_summary": speech_summary
         }
 
