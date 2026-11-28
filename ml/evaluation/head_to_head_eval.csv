@@ -1,0 +1,11 @@
+item_id,label_type,product_or_text,language,sahaay_result,google_lookout_result,be_my_ai_result,sahaay_accurate,lookout_accurate,bma_accurate,notes
+1,medicine_strip,,hi,,,,,,,
+2,medicine_strip,,mr,,,,,,,
+3,medicine_strip,,en,,,,,,,
+4,syrup_bottle,,hi,,,,,,,
+5,ointment_tube,,en,,,,,,,
+6,prescription_slip,,en,,,,,,,
+7,household_cleaner,,hi,,,,,,,
+8,spice_or_food_pack,,mr,,,,,,,
+9,electricity_or_utility_bill,,en,,,,,,,
+10,shop_signboard,,hi/mr,,,,,,,
