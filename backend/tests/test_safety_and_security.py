@@ -188,3 +188,21 @@ def test_sign_confidence_is_not_clamped_up_to_threshold():
 
     resp = sign_service._recognized_response("YES", confidence=0.97, score_type="heuristic_contour")
     assert resp["confidence"] == 0.96  # upper cap only; no artificial floor
+
+
+def test_offline_mode_skips_vlm_even_when_key_configured(monkeypatch, gemini_enabled):
+    called = False
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "Cloud"}]}}]})
+
+    _mock_gemini(monkeypatch, handler)
+    res = client.post(
+        "/api/vision/detect-base64",
+        json={"image_base64": base64.b64encode(_jpeg()).decode(), "offline_mode": True},
+    )
+    assert res.status_code == 200
+    assert called is False
+    assert res.json()["vision_engine"] == "yolov8n-local"
