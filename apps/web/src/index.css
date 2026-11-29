@@ -1,36 +1,46 @@
 :root {
-  --font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  --bg-primary: #0a0f1d;
-  --bg-secondary: #111a2e;
-  --bg-card: rgba(23, 34, 59, 0.7);
-  --bg-card-hover: rgba(30, 45, 78, 0.9);
-  --border-color: rgba(255, 255, 255, 0.08);
-  --border-active: rgba(99, 102, 241, 0.4);
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --accent-primary: #4f46e5;
-  --accent-glow: rgba(79, 70, 229, 0.35);
-  --accent-cyan: #06b6d4;
-  --accent-amber: #f59e0b;
-  --accent-emerald: #10b981;
-  --danger: #ef4444;
+  --font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --bg-outer: #0a0a0b;
+  --bg-primary: #111113;
+  --bg-surface: #18181b;
+  --bg-card: #1f1f23;
+  --bg-card-hover: #27272d;
+  --border-color: #2d2d35;
+  --border-strong: #3e3e48;
+  --text-primary: #ffffff;
+  --text-secondary: #c4c4cf;
+  --text-muted: #8b8b98;
+  --accent: #f5c518;
+  --accent-hover: #ffd43b;
+  --accent-ink: #111113;
+  --accent-glow: rgba(245, 197, 24, 0.28);
+  --danger-bg: #8f1d1d;
+  --danger-border: #dc2626;
+  --danger-text: #ffffff;
+  --success: #22c55e;
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
-body.high-contrast {
-  --bg-primary: #000000;
-  --bg-secondary: #0f0f0f;
-  --bg-card: #181818;
-  --bg-card-hover: #262626;
-  --border-color: #ffffff;
-  --border-active: #ffff00;
-  --text-primary: #ffffff;
-  --text-secondary: #e2e8f0;
-  --text-muted: #cbd5e1;
-  --accent-primary: #ffd700;
-  --accent-glow: rgba(255, 215, 0, 0.4);
-  --accent-cyan: #00ffff;
-  --accent-emerald: #00ff66;
+body.light-theme {
+  --bg-outer: #e7e7e2;
+  --bg-primary: #fafaf7;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f2f2ec;
+  --border-color: #27272a;
+  --border-strong: #09090b;
+  --text-primary: #09090b;
+  --text-secondary: #27272a;
+  --text-muted: #52525b;
+  --accent: #f5c518;
+  --accent-hover: #eab308;
+  --accent-ink: #09090b;
+  --accent-glow: rgba(245, 197, 24, 0.35);
+  --danger-bg: #991b1b;
+  --danger-border: #7f1d1d;
+  --danger-text: #ffffff;
+  --success: #15803d;
+  --card-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
 
 body.large-font {
@@ -45,23 +55,28 @@ body.large-font {
 
 body {
   font-family: var(--font-family);
-  background-color: var(--bg-primary);
+  background-color: var(--bg-outer);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 18px 18px;
   color: var(--text-primary);
-  line-height: 1.6;
+  line-height: 1.5;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Accessibility Focus Ring */
-*:focus-visible {
-  outline: 3px solid var(--accent-cyan);
-  outline-offset: 3px;
+body.light-theme {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.08) 1px, transparent 1px);
 }
 
-/* Base button reset */
+*:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 button {
   font-family: inherit;
   cursor: pointer;
   border: none;
   background: none;
+  color: inherit;
 }
