@@ -1,8 +1,10 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter
-from datetime import datetime, timezone
+
 from app.core.config import settings
-from app.services.vision_service import vision_service
 from app.services.speech_service import speech_service
+from app.services.vision_service import vision_service
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -14,7 +16,7 @@ def get_health():
         "status": "healthy",
         "app": settings.PROJECT_NAME,
         "version": settings.VERSION,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "services": {
             "api": "online",
             "drishti_vision": v_status["active_engine"],

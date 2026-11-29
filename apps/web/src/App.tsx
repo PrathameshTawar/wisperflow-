@@ -27,91 +27,37 @@ import {
   Trash2
 } from 'lucide-react';
 import './App.css';
+import type {
+  HealthData,
+  Detection,
+  VisionResponse,
+  OCRResponse,
+  SignPrediction,
+} from './types';
+import {
+  LANGUAGES,
+  CONSENT_STORAGE_KEY,
+  CONSENT_SPOKEN_EN,
+  CONSENT_SPOKEN_HI,
+  VISION_TIMEOUT_MS,
+  TTS_TIMEOUT_MS,
+  SIGN_TIMEOUT_MS,
+  SPEECH_TIMEOUT_MS,
+} from './constants';
 
-interface HealthData {
-  status: string;
-  app: string;
-  version: string;
-  timestamp: string;
-  services: {
-    api: string;
-    drishti_vision: string;
-    samvaad_sign: string;
-    whisper_speech?: string;
-  };
-}
-
-interface Detection {
-  label: string;
-  confidence: number;
-  bbox: [number, number, number, number];
-  position: string;
-  sector: string;
-  proximity: string;
-  is_obstacle: boolean;
-  is_currency?: boolean;
-}
-
-interface VisionResponse {
-  detections: Detection[];
-  obstacle_alert: boolean;
-  proximity_score?: number;
-  narration: string;
-  vision_engine?: string;
-  vlm_error?: string | null;
-  dimensions: { width: number; height: number };
-}
-
-interface OCREntities {
-  dosage?: string;
-  expiry?: string;
-  mfg?: string;
-  price?: string;
-  warning?: string;
-}
-
-interface OCRResponse {
-  full_text: string;
-  lines: string[];
-  entities: OCREntities;
-  unclear?: boolean;
-  ocr_confidence?: number | null;
-  is_medical_verification?: boolean;
-  medical_disclaimer?: string;
-  speech_summary: string;
-}
-
-interface SignPrediction {
-  recognized: boolean;
-  gesture: string;
-  confidence: number;
-  score_type?: string;
-  threshold?: number;
-  phrase_en: string;
-  phrase_hi: string;
-  category: string;
-  description: string;
-  message?: string;
-  bbox?: [number, number, number, number];
-  fingers_detected?: number;
-}
-
-const LANGUAGES = [
-  { code: 'en', label: 'English', native: 'English', speechCode: 'en-IN' },
-  { code: 'hi', label: 'Hindi', native: 'हिन्दी', speechCode: 'hi-IN' },
-  { code: 'ta', label: 'Tamil', native: 'தமிழ்', speechCode: 'ta-IN' },
-  { code: 'te', label: 'Telugu', native: 'తెలుగు', speechCode: 'te-IN' },
-  { code: 'bn', label: 'Bengali', native: 'বাংলা', speechCode: 'bn-IN' },
-  { code: 'mr', label: 'Marathi', native: 'मराठी', speechCode: 'mr-IN' },
-];
-
-const CONSENT_STORAGE_KEY = 'sahaay_consent_v1';
-
-const CONSENT_SPOKEN_EN =
-  'Notice: SAHAAY AI is an assistance tool only and never replaces a white cane, guide dog, or mobility training. When a cloud AI key is enabled, captured camera frames and voice audio are sent to Google, Anthropic, or Sarvam servers. Tap Yes, I Agree or say Yes to continue.';
-
-const CONSENT_SPOKEN_HI =
-  'सूचना: सहाय एआई केवल एक सहायक टूल है और सफेद छड़ी या गाइड डॉग की जगह नहीं ले सकता। क्लाउड एआई सक्रिय होने पर कैमरा और आवाज़ का डेटा बाहरी सर्वर पर भेजा जाता है। जारी रखने के लिए हाँ बोलें या Agree दबाएँ।';
+const fetchWithTimeout = async (
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs: number = VISION_TIMEOUT_MS
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+};
 
 const readInitialConsent = (): boolean => {
   try {
@@ -389,7 +335,7 @@ export function App() {
     if (sarvamAvailableRef.current) {
       try {
         isSarvamSpeakingRef.current = true;
-        const res = await fetch('/api/speech/tts', {
+        const res = await fetchWithTimeout('/api/speech/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -397,7 +343,7 @@ export function App() {
             lang: langConfig.speechCode,
             speaker: 'anushka'
           })
-        });
+        }, TTS_TIMEOUT_MS);
         if (res.ok) {
           const data = await res.json();
           if (data.audio_b64) {
@@ -803,7 +749,7 @@ export function App() {
     lastVisionOpRef.current = { kind: apiMode, question: activeQ };
 
     try {
-      const res = await fetch('/api/vision/detect-base64', {
+      const res = await fetchWithTimeout('/api/vision/detect-base64', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -812,7 +758,7 @@ export function App() {
           question: activeQ,
           language: selectedLangRef.current
         })
-      });
+      }, VISION_TIMEOUT_MS);
 
       if (res.ok) {
         const data: VisionResponse = await res.json();
@@ -885,17 +831,17 @@ export function App() {
       if (vlmProvider) {
         let res: Response;
         if (typeof imageSource === 'string') {
-          res = await fetch('/api/vision/detect-base64', {
+          res = await fetchWithTimeout('/api/vision/detect-base64', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ image_base64: imageSource, mode: 'ocr', language: selectedLangRef.current })
-          });
+          }, VISION_TIMEOUT_MS);
         } else {
           const fd = new FormData();
           fd.append('file', imageSource);
           fd.append('mode', 'ocr');
           fd.append('language', selectedLangRef.current);
-          res = await fetch('/api/vision/detect', { method: 'POST', body: fd });
+          res = await fetchWithTimeout('/api/vision/detect', { method: 'POST', body: fd }, VISION_TIMEOUT_MS);
         }
         if (res.ok) {
           const vData: VisionResponse = await res.json();
@@ -940,11 +886,11 @@ export function App() {
         return;
       }
 
-      const res = await fetch('/api/vision/analyze-ocr-text', {
+      const res = await fetchWithTimeout('/api/vision/analyze-ocr-text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ raw_text: extractedText, confidence })
-      });
+      }, VISION_TIMEOUT_MS);
 
       if (res.ok) {
         const data: OCRResponse = await res.json();
@@ -978,11 +924,11 @@ export function App() {
     setGestureSequence(trimmed);
 
     try {
-      const r = await fetch('/api/sign/sequence-sentence', {
+      const r = await fetchWithTimeout('/api/sign/sequence-sentence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gestures: trimmed })
-      });
+      }, SIGN_TIMEOUT_MS);
       if (r.ok) {
         const sent = await r.json();
         setComposedSentence({ en: sent.sentence_en, hi: sent.sentence_hi });
@@ -1046,11 +992,11 @@ export function App() {
     const base64Data = hiddenCanvas.toDataURL('image/jpeg', 0.8);
 
     try {
-      const res = await fetch('/api/sign/detect-frame-base64', {
+      const res = await fetchWithTimeout('/api/sign/detect-frame-base64', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image_base64: base64Data })
-      });
+      }, SIGN_TIMEOUT_MS);
 
       if (res.ok) {
         const data: SignPrediction = await res.json();
@@ -1512,10 +1458,10 @@ export function App() {
             formData.append('language', selectedLang === 'en' ? 'auto' : selectedLang);
             formData.append('engine', micEngine);
 
-            const res = await fetch('/api/speech/transcribe', {
+            const res = await fetchWithTimeout('/api/speech/transcribe', {
               method: 'POST',
               body: formData
-            });
+            }, SPEECH_TIMEOUT_MS);
 
             if (res.ok) {
               const data = await res.json();
@@ -1666,10 +1612,10 @@ export function App() {
     setVisionActionError(null);
 
     try {
-      const res = await fetch('/api/vision/detect', {
+      const res = await fetchWithTimeout('/api/vision/detect', {
         method: 'POST',
         body: formData
-      });
+      }, VISION_TIMEOUT_MS);
       if (res.ok) {
         const data: VisionResponse = await res.json();
         setVisionResult(data);
@@ -1704,10 +1650,10 @@ export function App() {
     setIsAnalyzingSign(true);
 
     try {
-      const res = await fetch('/api/sign/detect-frame', {
+      const res = await fetchWithTimeout('/api/sign/detect-frame', {
         method: 'POST',
         body: formData
-      });
+      }, SIGN_TIMEOUT_MS);
       if (res.ok) {
         const data: SignPrediction = await res.json();
         processSignPrediction(data, false);
@@ -1808,11 +1754,11 @@ export function App() {
     const mockLandmarks = buildSampleLandmarks(gestureKey);
 
     try {
-      const res = await fetch('/api/sign/predict', {
+      const res = await fetchWithTimeout('/api/sign/predict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ landmarks: mockLandmarks })
-      });
+      }, SIGN_TIMEOUT_MS);
       if (res.ok) {
         const data: SignPrediction = await res.json();
         processSignPrediction(data, false);

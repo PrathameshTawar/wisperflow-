@@ -1,9 +1,11 @@
 import io
 import math
 import wave
+
 import numpy as np
-from PIL import Image, ImageDraw
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
 from app.main import app
 
 client = TestClient(app)

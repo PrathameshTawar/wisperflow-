@@ -1,5 +1,7 @@
 # SAHAAY AI — Voice-First Visual Assistant & Gesture Demo
 
+[![CI](https://github.com/PrathameshTawar/wisperflow-/actions/workflows/ci.yml/badge.svg)](https://github.com/PrathameshTawar/wisperflow-/actions/workflows/ci.yml)
+
 A voice-first accessibility prototype built for blind, low-vision, and speech-impaired users in India.
 
 ## Primary Flow: Drishti (दृष्टि) — Voice-First Visual Assistant
@@ -40,27 +42,38 @@ Measured locally on this Windows workstation (`Python 3.12.10`, CPU mode):
 
 | Component | Measured Result | Notes |
 | :--- | :--- | :--- |
-| **Backend Test Suite (`pytest -v`)** | **15 / 15 passed** (`6.03s`) | API routes, all 8 Samvaad poses (landmarks + synthetic silhouettes) + `UNKNOWN` rejection, OCR uncertainty & `Mfg`/`Exp` separation, safety guards, 400 upload guards, CORS origin restriction |
-| **Frontend Lint (`npm run lint`)** | **0 warnings, 0 errors** (`716ms`) | `oxlint` across 3 files / 116 rules |
-| **Frontend Build (`npm run build`)** | **0 errors** (`717ms`) | `tsc -b && vite build` (2,152 modules) |
+| **Backend Test Suite (`pytest -v --cov=app`)** | **52 / 52 passed** (`20.67s`, **83%** cov) | API routes, header auth & no key leak on provider errors, enforced `core/safety.py` (`en`/`hi`/`mr`), HTTP `413` & `422` validation, audio length cap, fake Whisper & mocked Sarvam STT, 8 Samvaad poses + `UNKNOWN` rejection, OCR uncertainty & pharmacist disclaimer, CORS restriction |
+| **Backend Lint & Types (`ruff` + `mypy`)** | **0 errors** (`16` source files) | `ruff check .` & `mypy app` |
+| **Frontend Lint (`npm run lint`)** | **0 warnings, 0 errors** (`1.5s`) | `oxlint` across 5 files / 116 rules |
+| **Frontend Build (`npm run build`)** | **0 errors** (`1.51s`) | Strict TypeScript (`tsc -b` with `"strict": true`) + Vite bundle (2,153 modules) |
 | **YOLOv8n Local Inference Latency (`640×480`)** | **47.5 ms median** (`47.9 ms` p95) | Synthetic speed benchmark (`ml/evaluation/benchmark.py`) on CPU; covers 80 COCO classes |
 | **OpenCV Gesture Contour Pipeline (`640×480`)** | **6.3 ms median** | Synthetic speed check (`ml/evaluation/benchmark.py`); rejects smooth skin oval as `NO_HAND` |
 | **OCR Entity & Uncertainty Parser** | **1.56 ms** | Clear medicine text parsed; low-confidence (`28%`) text flagged `unclear=True` |
 | **Speech Pipeline (`faster-whisper-base`, 2s silent WAV)** | **19.1 ms median** | Local CPU execution benchmark (`ml/evaluation/benchmark.py`); does not measure word error rate |
 
-*Pending Field & User Evaluation (Not Yet Measured):* Real-camera 10-scene accuracy ([`ml/evaluation/scene_eval_log.csv`](ml/evaluation/scene_eval_log.csv)), real medicine-strip photo OCR trials, live spoken-command recognition across Hindi/Marathi/English, repeated real-hand Samvaad trials across lighting/backgrounds, and usability feedback from 3–5 participants (including people with visual or hearing impairments) remain next steps requiring live hardware and human testers.
+*Pending Field & User Evaluation (Not Yet Measured):* Real-camera 10-scene accuracy ([`ml/evaluation/scene_eval_log.csv`](ml/evaluation/scene_eval_log.csv)), head-to-head Indian label checks ([`ml/evaluation/head_to_head_eval.csv`](ml/evaluation/head_to_head_eval.csv)), live spoken-command recognition across Hindi/Marathi/English, repeated real-hand Samvaad trials across lighting/backgrounds, and usability feedback from 3–5 participants (including people with visual or hearing impairments) remain next steps requiring live hardware and human testers.
 
 ## Safety & Limitations
 
 - **First-Launch Spoken & Withdrawable Consent:** On first open (and whenever triggered from the footer **Safety & Consent Notice** button), the app speaks aloud an *"assistance tool only"* warning plus data-sharing notice and requires tapping **Yes, I Agree** or saying **"Yes"** before capturing camera frames. Users can withdraw consent at any time via **Withdraw Consent** or saying **"Withdraw consent"**, which immediately stops cameras and clears stored consent. No frames are saved on the server.
-- **Drishti is an assistance tool only:** Camera vision can miss potholes, transparent glass doors, or fast-moving vehicles. It must **never** replace a white cane, guide dog, or orientation/mobility training. For medicine labels, Drishti never gives dosage advice and reminds users to confirm with a pharmacist or caregiver.
-- **Camera & Audio Privacy:** When `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, or `SARVAM_API_KEY` is configured in `backend/.env`, captured camera frames are sent to Google or Anthropic servers for scene narration, and audio clips are sent to Sarvam AI servers for speech processing. Avoid pointing the camera at sensitive documents or other people's faces while VLM mode is enabled.
-- **No external API keys committed:** Without `GEMINI_API_KEY` or `SARVAM_API_KEY` in `backend/.env`, the app runs entirely locally using `YOLOv8n` + `faster-whisper-base` + browser speech synthesis.
+- **Drishti is an assistance tool only:** Camera vision can miss potholes, transparent glass doors, or fast-moving vehicles. It must **never** replace a white cane, guide dog, or orientation/mobility training. An enforced backend safety guard ([`backend/app/core/safety.py`](backend/app/core/safety.py)) removes sentences containing metric distance guesses or path-clearance claims (English, Hindi, and Marathi) and falls back to local detector narration if nothing safe remains. For medicine labels, Drishti never gives dosage advice and reminds users to confirm with a pharmacist or caregiver.
+- **Camera & Audio Privacy:** When `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, or `SARVAM_API_KEY` is configured in `backend/.env`, captured camera frames are sent to Google (via `x-goog-api-key` headers, never in URLs) or Anthropic servers for scene narration, and audio clips are sent to Sarvam AI servers for speech processing. Avoid pointing the camera at sensitive documents or other people's faces while VLM mode is enabled.
+- **No external AI keys committed:** Without `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, or `SARVAM_API_KEY` in `backend/.env`, the app runs locally using `YOLOv8n` + `faster-whisper-base` + browser speech synthesis without sending frames or audio to external VLM/Sarvam APIs. Model files (YOLO weights, Whisper `base`, Tesseract.js language data) are downloaded on first use unless already cached.
+
+## Engineering Safeguards
+
+- **Enforced output safety, not just prompts:** every VLM narration passes through [`backend/app/core/safety.py`](backend/app/core/safety.py), which removes any sentence giving a metric distance (English/Hindi/Marathi units) or claiming a path is "clear" or "safe". If nothing safe remains, the app falls back to the local detector narration. Covered by unit and mocked-provider tests.
+- **Secrets never leave the server:** API keys are sent in request headers (never URLs), provider errors are reduced to short codes such as `gemini-2.5-flash: HTTP 429`, and a regression test asserts the key never appears in any response.
+- **Bounded inputs:** upload/base64/audio size limits (HTTP 413), audio duration cap, `Literal`-validated `mode`/`language`/`engine`, and generic error messages that do not echo exception text.
+- **Responsive under load:** model inference and provider calls run in a threadpool so one slow request cannot block the server; frontend vision, TTS, and gesture requests have timeouts so the 5.5 s loop and spoken feedback cannot hang.
+- **Quality gates in CI:** `ruff`, `mypy`, `pytest --cov`, `oxlint`, and `tsc --strict` + production build.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the request flow and design decisions. Released under the [MIT License](LICENSE).
 
 ## Roadmap & Defensibility
 
 - **Focused Wedge:** Drishti starts with one high-frequency daily task—spoken reading of Indian medicine and household labels in Hindi, Marathi, and English—with a head-to-head comparison template ([`ml/evaluation/head_to_head_eval.csv`](ml/evaluation/head_to_head_eval.csv)) against Google Lookout and Be My AI.
-- **Next Architecture & Privacy Steps:** Split frontend modules cleanly, add on-device face blur before any frame leaves the phone, support offline/quantized detection and speech models for low-connectivity areas, integrate Bhashini for broader 22-language coverage, and add a remote **family caregiver view** in Hindi/Marathi.
+- **Next Architecture & Privacy Steps:** Split `apps/web/src/App.tsx` into feature modules, add on-device face blur before any frame leaves the phone, support offline/quantized detection and speech models for low-connectivity areas, integrate Bhashini for broader 22-language coverage, and add a remote **family caregiver view** in Hindi/Marathi.
 - **Samvaad Evolution:** Replace OpenCV skin-contour heuristics with a pose-based ISL model trained on public datasets (such as INCLUDE and CISLR) and validated with deaf users before claiming full ISL support.
 - **Institutional Pilots:** Target free distribution to users backed by NGO, blind-school, CSR, and ADIP accessibility pilots rather than competing with free consumer apps on generic scene narration.
 
@@ -76,14 +89,14 @@ Requires **Python 3.12+** and **Node.js 20+**.
 
 ```bash
 # 1. Clone and enter project directory
-git clone <your-repo-url>
-cd sahaay-ai   # or cloned folder name
+git clone https://github.com/PrathameshTawar/wisperflow-.git
+cd wisperflow-
 
 # 2. Backend setup (CPU PyTorch keeps the install compact vs CUDA wheels)
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt   # runtime deps + pytest, ruff, mypy
 
 # Optional: configure Gemini/Anthropic VLM and Sarvam AI keys
 cp backend/.env.example backend/.env   # Windows: copy backend\.env.example backend\.env
@@ -101,13 +114,13 @@ npm ci
 npm run dev -- --host 0.0.0.0 --port 5173
 ```
 
-Run automated tests and lint checks:
+Run automated tests, type checks, and lint checks:
 
 ```bash
-# Backend tests
-cd backend && PYTHONPATH=. pytest -v
+# Backend: lint, type-check, tests with coverage (same steps CI runs)
+cd backend && ruff check . && mypy app && pytest -v --cov=app
 
-# Frontend lint + production build
+# Frontend lint + strict TypeScript & production build
 cd apps/web && npm run lint && npm run build
 
 # Optional CPU speed benchmark

@@ -1,10 +1,13 @@
+from __future__ import annotations
+
 import io
 import math
 import os
+from typing import Any
+
 import cv2
 import numpy as np
 from PIL import Image
-from typing import Dict, Any, List, Optional
 
 CONFIDENCE_THRESHOLD = 0.60
 
@@ -12,8 +15,10 @@ CONFIDENCE_THRESHOLD = 0.60
 class SignService:
     def __init__(self):
         self.confidence_threshold = CONFIDENCE_THRESHOLD
-        cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
-        self.face_cascade = cv2.CascadeClassifier(cascade_path) if os.path.exists(cascade_path) else None
+        cv2_data = getattr(cv2, "data", None)
+        haarcascades_dir = getattr(cv2_data, "haarcascades", "") if cv2_data is not None else ""
+        cascade_path = os.path.join(haarcascades_dir, "haarcascade_frontalface_default.xml") if haarcascades_dir else ""
+        self.face_cascade = cv2.CascadeClassifier(cascade_path) if cascade_path and os.path.exists(cascade_path) else None
         # 8 sample static hand poses for the gesture-to-speech prototype (not full ISL)
         self.vocabulary = {
             "NAMASTE": {
@@ -102,9 +107,14 @@ class SignService:
             frame = np.array(image)
             return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         except Exception as e:
-            raise ValueError(f"Invalid or unsupported image file: {e}")
+            raise ValueError("Invalid or unsupported image file.") from e
 
-    def _unknown_response(self, confidence: float, message: str = "Gesture not recognised. Please try again.", score_type: str = "heuristic_contour") -> Dict[str, Any]:
+    def _unknown_response(
+        self,
+        confidence: float,
+        message: str = "Gesture not recognised. Please try again.",
+        score_type: str = "heuristic_contour",
+    ) -> dict[str, Any]:
         return {
             "recognized": False,
             "gesture": "UNKNOWN",
@@ -123,13 +133,13 @@ class SignService:
         gesture_key: str,
         confidence: float,
         score_type: str,
-        extra: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         details = self.vocabulary[gesture_key]
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "recognized": True,
             "gesture": gesture_key,
-            "confidence": round(max(self.confidence_threshold, min(confidence, 0.96)), 2),
+            "confidence": round(min(confidence, 0.96), 2),
             "score_type": score_type,
             "threshold": self.confidence_threshold,
             "phrase_en": details["phrase_en"],
@@ -141,7 +151,7 @@ class SignService:
             payload.update(extra)
         return payload
 
-    def predict_from_image(self, image_bytes: bytes) -> Dict[str, Any]:
+    def predict_from_image(self, image_bytes: bytes) -> dict[str, Any]:
         """
         Gesture-to-speech prototype: masks detected faces first, detects hand skin contour,
         verifies internal texture, and uses convexity defects, defect angles, solidity, and aspect
@@ -225,8 +235,8 @@ class SignService:
             }
 
         hull = cv2.convexHull(hand_contour, returnPoints=False)
-        defect_angles: List[float] = []
-        defect_depths_norm: List[float] = []
+        defect_angles: list[float] = []
+        defect_depths_norm: list[float] = []
         min_defect_depth = max(2500.0, float(h) * 0.12 * 256.0)
 
         if len(hull) > 3:
@@ -261,7 +271,7 @@ class SignService:
                 score_type="heuristic_contour",
             )
 
-        recognized_key: Optional[str] = None
+        recognized_key: str | None = None
         score = 0.0
         texture_bonus = min(0.08, (lap_var - 10.0) / 800.0)
 
@@ -286,7 +296,7 @@ class SignService:
                 recognized_key = "THANK_YOU"
                 margin = min(0.18, (55.0 - valley_angle) / 100.0)
                 score = 0.66 + margin + texture_bonus
-            elif valley_angle >= 55.0 or aspect_ratio >= 0.92:
+            else:
                 recognized_key = "HELP"
                 angle_margin = max(0.0, (valley_angle - 55.0) / 100.0)
                 aspect_margin = max(0.0, (aspect_ratio - 0.92) * 0.25)
@@ -322,7 +332,7 @@ class SignService:
             },
         )
 
-    def assemble_sentence(self, gesture_sequence: List[str]) -> Dict[str, Any]:
+    def assemble_sentence(self, gesture_sequence: list[str]) -> dict[str, Any]:
         """
         Takes a sequence of sample gestures recorded over time
         and composes short phrases in Hindi and English.
@@ -335,7 +345,7 @@ class SignService:
             }
 
         # Filter out duplicates, NO_HAND, UNKNOWN, and unrecognized labels
-        clean_seq = []
+        clean_seq: list[str] = []
         for g in gesture_sequence:
             if g and g in self.vocabulary and (not clean_seq or clean_seq[-1] != g):
                 clean_seq.append(g)
@@ -365,7 +375,7 @@ class SignService:
             "is_compound": False
         }
 
-    def predict_from_landmarks(self, landmarks: List[Dict[str, float]]) -> Dict[str, Any]:
+    def predict_from_landmarks(self, landmarks: list[dict[str, float]]) -> dict[str, Any]:
         if not landmarks or len(landmarks) < 21:
             return self._unknown_response(
                 confidence=0.0,

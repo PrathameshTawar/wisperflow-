@@ -1,14 +1,26 @@
 import base64
 import io
+import logging
 import os
 import re
 from pathlib import Path
+from typing import Any
+
 import cv2
 import httpx
 import numpy as np
 from PIL import Image
-from typing import List, Dict, Any, Optional
+
 from app.core.config import settings
+from app.core.safety import enforce_narration_safety
+
+logger = logging.getLogger(__name__)
+
+VLM_TIMEOUT_SECONDS = 15.0
+VLM_MAX_TOKENS = 180
+VLM_MAX_IMAGE_WIDTH = 800
+DEFAULT_GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"]
+DEFAULT_ANTHROPIC_MODELS = ["claude-sonnet-4-5", "claude-3-5-haiku-latest"]
 
 LANG_NAMES = {
     "en": "English",
@@ -54,26 +66,32 @@ class VisionService:
             backend_weights = Path(__file__).resolve().parent.parent.parent / "yolov8n.pt"
             model_ref = str(backend_weights) if backend_weights.exists() else "yolov8n.pt"
             self.model = YOLO(model_ref)
-            print("Drishti: YOLOv8n model initialized successfully.")
+            logger.info("Drishti: YOLOv8n model initialized successfully.")
         except Exception as e:
-            print(f"Drishti: YOLO model notice: {e}")
+            logger.warning("Drishti: YOLO model unavailable, using VLM/no detections: %s", e)
             self.model = None
 
-    def _get_vlm_provider(self) -> Optional[str]:
-        gemini_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or settings.GEMINI_API_KEY or "").strip()
-        if gemini_key and gemini_key != "your_gemini_api_key_here":
+    def _get_vlm_provider(self) -> str | None:
+        if settings.gemini_key():
             return "gemini"
-        anthropic_key = (os.getenv("ANTHROPIC_API_KEY") or settings.ANTHROPIC_API_KEY or "").strip()
-        if anthropic_key and anthropic_key != "your_anthropic_api_key_here":
+        if settings.anthropic_key():
             return "anthropic"
         return None
 
-    def get_status(self) -> Dict[str, Any]:
+    @staticmethod
+    def _active_engine_label(provider: str | None) -> str:
+        if provider == "gemini":
+            return (os.getenv("GEMINI_MODEL") or settings.GEMINI_MODEL or DEFAULT_GEMINI_MODELS[0]).strip()
+        if provider == "anthropic":
+            return (os.getenv("ANTHROPIC_MODEL") or settings.ANTHROPIC_MODEL or DEFAULT_ANTHROPIC_MODELS[0]).strip()
+        return "yolov8n-local"
+
+    def get_status(self) -> dict[str, Any]:
         vlm = self._get_vlm_provider()
         return {
             "yolo_loaded": self.model is not None,
             "vlm_provider": vlm,
-            "active_engine": "gemini-2.5-flash" if vlm == "gemini" else ("anthropic-claude" if vlm == "anthropic" else "yolov8n-local")
+            "active_engine": self._active_engine_label(vlm),
         }
 
     def decode_image(self, image_bytes: bytes) -> np.ndarray:
@@ -84,128 +102,130 @@ class VisionService:
             frame = np.array(image)
             return cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
         except Exception as e:
-            raise ValueError(f"Invalid or unsupported image file: {e}")
+            raise ValueError("Invalid or unsupported image file.") from e
 
-    def _describe_with_vlm(
-        self,
-        frame: np.ndarray,
-        question: Optional[str] = None,
-        language: str = "en",
-        mode: str = "scene"
-    ) -> Optional[Dict[str, str]]:
-        """Calls Gemini or Anthropic Vision API if configured; returns {text, engine} or None."""
-        provider = self._get_vlm_provider()
-        if not provider:
-            return None
+    @staticmethod
+    def _safe_error(model_name: str, exc: Exception) -> str:
+        """Short, secret-free error label. Never include str(exc): httpx embeds the full request URL."""
+        if isinstance(exc, httpx.HTTPStatusError):
+            return f"{model_name}: HTTP {exc.response.status_code}"
+        if isinstance(exc, httpx.TimeoutException):
+            return f"{model_name}: timeout"
+        if isinstance(exc, httpx.HTTPError):
+            return f"{model_name}: network error"
+        return f"{model_name}: {type(exc).__name__}"
 
-        # Encode compact JPEG (max width 800px) for low-latency VLM call
+    @staticmethod
+    def _encode_for_vlm(frame: np.ndarray) -> str | None:
+        """Downscale and JPEG-encode a frame for a low-latency VLM call."""
         h, w, _ = frame.shape
-        if w > 800:
-            scale = 800.0 / w
-            resized = cv2.resize(frame, (800, int(h * scale)))
-        else:
-            resized = frame
-        ok, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-        if not ok:
-            return None
-        b64_img = base64.b64encode(buf.tobytes()).decode("ascii")
+        if w > VLM_MAX_IMAGE_WIDTH:
+            scale = VLM_MAX_IMAGE_WIDTH / w
+            frame = cv2.resize(frame, (VLM_MAX_IMAGE_WIDTH, int(h * scale)))
+        ok, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+        return base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
 
+    @staticmethod
+    def _build_prompt(question: str | None, language: str, mode: str) -> str:
         lang_name = LANG_NAMES.get(language, "English")
         if mode == "ocr" and not question:
             q_line = "User wants you to read visible text, medicine labels, dosage, expiry date, or signboards clearly."
         elif question:
-            q_line = f"User's spoken question: \"{question.strip()}\""
+            q_line = f'User\'s spoken question: "{question.strip()}"'
         else:
             q_line = "User wants to know what is currently in front of the camera."
+        return VLM_SCENE_PROMPT.format(lang_name=lang_name, question_line=q_line)
 
-        prompt = VLM_SCENE_PROMPT.format(lang_name=lang_name, question_line=q_line)
+    @staticmethod
+    def _call_gemini(client: httpx.Client, api_key: str, model_name: str, prompt: str, b64_img: str) -> str:
+        # The key goes in a header, never the URL: URLs end up in exception messages and logs.
+        resp = client.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+            headers={"x-goog-api-key": api_key},
+            json={
+                "contents": [{"parts": [{"text": prompt}, {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}}]}],
+                "generationConfig": {"temperature": 0.2, "maxOutputTokens": VLM_MAX_TOKENS},
+            },
+        )
+        resp.raise_for_status()
+        candidates = resp.json().get("candidates") or []
+        if not candidates:
+            return ""
+        parts = candidates[0].get("content", {}).get("parts", [])
+        return " ".join(p.get("text", "") for p in parts).strip()
+
+    @staticmethod
+    def _call_anthropic(client: httpx.Client, api_key: str, model_name: str, prompt: str, b64_img: str) -> str:
+        resp = client.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={
+                "model": model_name,
+                "max_tokens": VLM_MAX_TOKENS,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64_img}},
+                        {"type": "text", "text": prompt},
+                    ],
+                }],
+            },
+        )
+        resp.raise_for_status()
+        blocks = resp.json().get("content") or []
+        return " ".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+
+    def _describe_with_vlm(
+        self,
+        frame: np.ndarray,
+        question: str | None = None,
+        language: str = "en",
+        mode: str = "scene",
+    ) -> dict[str, Any] | None:
+        """Call Gemini or Claude Vision if configured. Returns {text, engine[, error]} or None."""
+        provider = self._get_vlm_provider()
+        if not provider:
+            return None
+
+        b64_img = self._encode_for_vlm(frame)
+        if b64_img is None:
+            return None
+        prompt = self._build_prompt(question, language, mode)
 
         if provider == "gemini":
-            api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or settings.GEMINI_API_KEY or "").strip()
-            env_model = (os.getenv("GEMINI_MODEL") or "").strip()
-            models_to_try = [env_model] if env_model else ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
-            payload = {
-                "contents": [{
-                    "parts": [
-                        {"text": prompt},
-                        {"inline_data": {"mime_type": "image/jpeg", "data": b64_img}}
-                    ]
-                }],
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 180}
-            }
-            last_err = None
-            for model_name in models_to_try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-                try:
-                    with httpx.Client(timeout=15.0) as client:
-                        resp = client.post(url, json=payload)
-                        resp.raise_for_status()
-                        data = resp.json()
-                    candidates = data.get("candidates") or []
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        text = " ".join(p.get("text", "") for p in parts).strip()
-                        if text:
-                            return {"text": text, "engine": model_name}
-                except Exception as e:
-                    last_err = f"{model_name}: {e}"
-                    print(f"Drishti Gemini VLM error ({model_name}): {e}")
-            return {"text": "", "engine": "yolov8n-local", "error": last_err}
+            api_key, call = settings.gemini_key() or "", self._call_gemini
+            override, defaults = (os.getenv("GEMINI_MODEL") or settings.GEMINI_MODEL), DEFAULT_GEMINI_MODELS
+        else:
+            api_key, call = settings.anthropic_key() or "", self._call_anthropic
+            override, defaults = (os.getenv("ANTHROPIC_MODEL") or settings.ANTHROPIC_MODEL), DEFAULT_ANTHROPIC_MODELS
+        models_to_try = [override.strip()] if override and override.strip() else defaults
 
-        elif provider == "anthropic":
-            api_key = (os.getenv("ANTHROPIC_API_KEY") or settings.ANTHROPIC_API_KEY or "").strip()
-            env_model = (os.getenv("ANTHROPIC_MODEL") or "").strip()
-            models_to_try = [env_model] if env_model else ["claude-sonnet-4-5", "claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"]
-            last_err = None
+        last_err: str | None = None
+        with httpx.Client(timeout=VLM_TIMEOUT_SECONDS) as client:
             for model_name in models_to_try:
                 try:
-                    with httpx.Client(timeout=15.0) as client:
-                        resp = client.post(
-                            "https://api.anthropic.com/v1/messages",
-                            headers={
-                                "x-api-key": api_key,
-                                "anthropic-version": "2023-06-01",
-                                "content-type": "application/json"
-                            },
-                            json={
-                                "model": model_name,
-                                "max_tokens": 180,
-                                "messages": [{
-                                    "role": "user",
-                                    "content": [
-                                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64_img}},
-                                        {"type": "text", "text": prompt}
-                                    ]
-                                }]
-                            }
-                        )
-                        resp.raise_for_status()
-                        data = resp.json()
-                    blocks = data.get("content") or []
-                    text = " ".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+                    text = call(client, api_key, model_name, prompt, b64_img)
                     if text:
                         return {"text": text, "engine": model_name}
-                except Exception as e:
-                    last_err = f"{model_name}: {e}"
-                    print(f"Drishti Claude VLM error ({model_name}): {e}")
-            return {"text": "", "engine": "yolov8n-local", "error": last_err}
-
-        return None
+                except Exception as exc:
+                    last_err = self._safe_error(model_name, exc)
+                    logger.warning("Drishti %s VLM failed: %s", provider, last_err)
+        return {"text": "", "engine": "yolov8n-local", "error": last_err}
 
     def analyze_frame(
         self,
         image_bytes: bytes,
         mode: str = "scene",
-        question: Optional[str] = None,
-        language: str = "en"
-    ) -> Dict[str, Any]:
+        question: str | None = None,
+        language: str = "en",
+    ) -> dict[str, Any]:
         """
         Analyze a camera frame using VLM (Gemini/Claude when API key configured) + YOLOv8n boxes,
         or local YOLOv8n (80 COCO classes) fallback.
         """
         frame = self.decode_image(image_bytes)
         height, width, _ = frame.shape
-        detections: List[Dict[str, Any]] = []
+        detections: list[dict[str, Any]] = []
 
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         mean_brightness = float(np.mean(gray))
@@ -274,15 +294,20 @@ class VisionService:
                     })
 
                 detections.sort(key=lambda d: (d["area_ratio"], d["confidence"]), reverse=True)
-            except Exception as e:
-                print(f"YOLO inference error: {e}")
+            except Exception:
+                logger.exception("YOLO inference error")
 
         # 3. Try Vision-Language Model (full scene, signboard & question answering) if API key present
         vlm_res = self._describe_with_vlm(frame, question=question, language=language, mode=mode)
         vlm_error = None
+        narration_filtered: list[str] = []
         if vlm_res and vlm_res.get("text"):
-            narration = vlm_res["text"]
+            # Enforce the "no metric distances / no 'path is clear'" rule in code, not just in the prompt.
+            narration, narration_filtered = enforce_narration_safety(vlm_res["text"])
             vision_engine = vlm_res["engine"]
+            if not narration:
+                narration = self._generate_narration(detections, mode="scene", is_dark=is_dark)
+                vision_engine = "yolov8n-local"
         else:
             if vlm_res and vlm_res.get("error"):
                 vlm_error = vlm_res["error"]
@@ -305,11 +330,12 @@ class VisionService:
             "narration": narration,
             "vision_engine": vision_engine,
             "vlm_error": vlm_error,
+            "narration_filtered": narration_filtered,
             "is_dark": is_dark,
             "dimensions": {"width": width, "height": height}
         }
 
-    def detect_currency(self, frame: np.ndarray) -> Optional[Dict[str, Any]]:
+    def detect_currency(self, frame: np.ndarray) -> dict[str, Any] | None:
         """
         EXPERIMENTAL color-heuristic Indian Rupee (INR) estimator.
         Requires a rectangular note-shaped edge contour (aspect ratio ~1.6-2.8)
@@ -382,7 +408,7 @@ class VisionService:
             }
         return None
 
-    def analyze_document_text(self, raw_text: str, ocr_confidence: Optional[float] = None) -> Dict[str, Any]:
+    def analyze_document_text(self, raw_text: str, ocr_confidence: float | None = None) -> dict[str, Any]:
         """
         Extracts medical and document entities from OCR text without guessing unclear fields.
         Reads raw extracted text first, then highlights detected fields with uncertainty warnings.
@@ -410,7 +436,7 @@ class VisionService:
         price_match = re.search(r'(?:rs\.?|inr|mrp\.?|₹)\s*([0-9]+(?:\.[0-9]{1,2})?)', raw_text, re.IGNORECASE)
         warning_match = re.search(r'(caution|warning|schedule [a-z]|keep out of reach).*', raw_text, re.IGNORECASE)
 
-        entities: Dict[str, str] = {}
+        entities: dict[str, str] = {}
         if not is_unclear:
             if expiry_match:
                 entities["expiry"] = expiry_match.group(0)
@@ -471,7 +497,7 @@ class VisionService:
             "speech_summary": speech_summary
         }
 
-    def _generate_narration(self, detections: List[Dict[str, Any]], mode: str = "scene", is_dark: bool = False) -> str:
+    def _generate_narration(self, detections: list[dict[str, Any]], mode: str = "scene", is_dark: bool = False) -> str:
         if mode == "currency":
             if detections:
                 return f"Experimental color guess: this may be a {detections[0]['label'].replace(' (Experimental Guess)', '')}. Please verify by touch."
