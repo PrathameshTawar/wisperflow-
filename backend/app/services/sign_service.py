@@ -18,7 +18,12 @@ class SignService:
         cv2_data = getattr(cv2, "data", None)
         haarcascades_dir = getattr(cv2_data, "haarcascades", "") if cv2_data is not None else ""
         cascade_path = os.path.join(haarcascades_dir, "haarcascade_frontalface_default.xml") if haarcascades_dir else ""
-        self.face_cascade = cv2.CascadeClassifier(cascade_path) if cascade_path and os.path.exists(cascade_path) else None
+        cascade_cls: Any = getattr(cv2, "CascadeClassifier", None)
+        self.face_cascade: Any = (
+            cascade_cls(cascade_path)
+            if callable(cascade_cls) and cascade_path and os.path.exists(cascade_path)
+            else None
+        )
         # 8 sample static hand poses for the gesture-to-speech prototype (not full ISL)
         self.vocabulary = {
             "NAMASTE": {
