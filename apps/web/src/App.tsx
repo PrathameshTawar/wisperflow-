@@ -1,32 +1,40 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  Eye, 
-  HandMetal, 
-  Mic, 
-  MicOff, 
-  Volume2, 
-  RefreshCw, 
-  CheckCircle2, 
-  Languages, 
-  Sparkles, 
-  Maximize2, 
-  SunMoon, 
-  Layers, 
-  ArrowRight,
+import {
+  AlertTriangle,
+  Banknote,
+  Calendar,
   Camera,
   CameraOff,
-  AlertTriangle,
-  Upload,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Cloud,
+  CloudOff,
+  Eye,
+  FileText,
+  HandMetal,
+  Home,
+  Mic,
+  MicOff,
+  Pill,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Smartphone,
+  Sparkles,
+  Square,
+  SunMoon,
   SwitchCamera,
-  FileText,
-  Radio,
-  Pill,
-  Trash2
+  Trash2,
+  Upload,
+  User,
+  Volume2,
 } from 'lucide-react';
 import './App.css';
+import { ConsentView } from './components/ConsentView';
+import { ErrorView } from './components/ErrorView';
+import { SettingsSheet } from './components/SettingsSheet';
 import type {
   HealthData,
   Detection,
@@ -61,16 +69,49 @@ const fetchWithTimeout = async (
 
 const readInitialConsent = (): boolean => {
   try {
-    return localStorage.getItem(CONSENT_STORAGE_KEY) === 'accepted';
+    const val = localStorage.getItem(CONSENT_STORAGE_KEY);
+    return val === 'accepted' || val === 'offline';
   } catch {
     return false;
   }
 };
 
+const readInitialOffline = (): boolean => {
+  try {
+    return localStorage.getItem(CONSENT_STORAGE_KEY) === 'offline';
+  } catch {
+    return false;
+  }
+};
+
+const GESTURE_DISPLAY: Record<string, { en: string; hi: string; short: string }> = {
+  NAMASTE: { en: 'Hello / Namaste', hi: 'नमस्ते', short: 'Hello / नमस्ते' },
+  THANK_YOU: { en: 'Thank You', hi: 'धन्यवाद', short: 'Thanks / धन्यवाद' },
+  HELP: { en: 'Help', hi: 'मदद', short: 'Help / मदद' },
+  WATER: { en: 'Water', hi: 'पानी', short: 'Water / पानी' },
+  YES: { en: 'Yes', hi: 'हाँ', short: 'Yes / हाँ' },
+  NO: { en: 'No', hi: 'नहीं', short: 'No / नहीं' },
+  GOOD: { en: 'Good', hi: 'अच्छा', short: 'Good / अच्छा' },
+  STOP: { en: 'Stop', hi: 'रुकिए', short: 'Stop / रुकिए' },
+};
+
+const extractLabelHeadline = (ocr: OCRResponse | null): string => {
+  if (!ocr) return '';
+  for (const rawLine of ocr.lines) {
+    const clean = rawLine.trim();
+    if (!clean) continue;
+    if (/^(exp|mfg|mrp|rs\.?|₹|batch|lot|date|dose|take)\b/i.test(clean)) continue;
+    if (/\p{L}{2,}/u.test(clean)) return clean;
+  }
+  return ocr.lines[0]?.trim() || ocr.full_text.split('\n')[0]?.trim() || 'Scanned Label';
+};
+
 export function App() {
   const [hasConsented, setHasConsented] = useState<boolean>(readInitialConsent);
+  const [offlineMode, setOfflineMode] = useState<boolean>(readInitialOffline);
   const [showConsentModal, setShowConsentModal] = useState<boolean>(() => !readInitialConsent());
   const hasConsentedRef = useRef(hasConsented);
+  const offlineModeRef = useRef(offlineMode);
   const pendingConsentActionRef = useRef<(() => void) | null>(null);
   const consentAutoSpokenRef = useRef(false);
 
@@ -78,23 +119,33 @@ export function App() {
     hasConsentedRef.current = hasConsented;
   }, [hasConsented]);
 
+  useEffect(() => {
+    offlineModeRef.current = offlineMode;
+  }, [offlineMode]);
+
   const [activeTab, setActiveTab] = useState<'overview' | 'drishti' | 'samvaad'>('overview');
   const [health, setHealth] = useState<HealthData | null>(null);
   const [healthStatus, setHealthStatus] = useState<'loading' | 'online' | 'offline'>('loading');
   const [latency, setLatency] = useState<number | null>(null);
-  const [highContrast, setHighContrast] = useState(false);
+  const [lightTheme, setLightTheme] = useState(false);
   const [largeFont, setLargeFont] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showMoreLangs, setShowMoreLangs] = useState(false);
+  const [showAllPoses, setShowAllPoses] = useState(false);
+  const [showQuestionBox, setShowQuestionBox] = useState(false);
   const [selectedLang, setSelectedLang] = useState('en');
-  
+
   // Voice & Mic State (Sarvam AI + Whisper AI + Browser Web Speech)
-  const [micEngine, setMicEngine] = useState<'auto' | 'whisper' | 'browser'>('auto');
+  const [micEngine, setMicEngine] = useState<'auto' | 'whisper' | 'browser'>(() =>
+    readInitialOffline() ? 'whisper' : 'auto'
+  );
   const [sarvamAvailable, setSarvamAvailable] = useState(false);
   const [activeSpeechEngine, setActiveSpeechEngine] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [detectedSpeechLang, setDetectedSpeechLang] = useState<string | null>(null);
-  const [voiceAnnouncement, setVoiceAnnouncement] = useState('Welcome to SAHAAY AI — India’s voice-first accessibility platform.');
+  const [voiceAnnouncement, setVoiceAnnouncement] = useState('Listening... Tap a card or speak your command.');
   const [micError, setMicError] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -180,12 +231,12 @@ export function App() {
 
   // Accessibility Modes
   useEffect(() => {
-    if (highContrast) {
-      document.body.classList.add('high-contrast');
+    if (lightTheme) {
+      document.body.classList.add('light-theme');
     } else {
-      document.body.classList.remove('high-contrast');
+      document.body.classList.remove('light-theme');
     }
-  }, [highContrast]);
+  }, [lightTheme]);
 
   useEffect(() => {
     if (largeFont) {
@@ -332,7 +383,7 @@ export function App() {
 
     const langConfig = LANGUAGES.find(l => l.code === selectedLangRef.current) || LANGUAGES[0];
 
-    if (sarvamAvailableRef.current) {
+    if (sarvamAvailableRef.current && !offlineModeRef.current) {
       try {
         isSarvamSpeakingRef.current = true;
         const res = await fetchWithTimeout('/api/speech/tts', {
@@ -376,12 +427,17 @@ export function App() {
     void speakText(promptText);
   }, [speakText]);
 
-  const acceptConsent = useCallback(() => {
+  const acceptConsent = useCallback((useOffline = false) => {
     hasConsentedRef.current = true;
     setHasConsented(true);
+    offlineModeRef.current = useOffline;
+    setOfflineMode(useOffline);
+    if (useOffline) {
+      setMicEngine('whisper');
+    }
     setShowConsentModal(false);
     try {
-      localStorage.setItem(CONSENT_STORAGE_KEY, 'accepted');
+      localStorage.setItem(CONSENT_STORAGE_KEY, useOffline ? 'offline' : 'accepted');
     } catch {
       // Ignore storage errors in restricted environments
     }
@@ -390,7 +446,11 @@ export function App() {
     if (nextAction) {
       nextAction();
     } else {
-      void speakText('Consent confirmed. SAHAAY AI is active as an assistance tool only.');
+      void speakText(
+        useOffline
+          ? 'Offline local mode enabled. SAHAAY AI runs without external cloud calls.'
+          : 'Consent confirmed. SAHAAY AI is active as an assistance tool only.'
+      );
     }
   }, [speakText]);
 
@@ -650,7 +710,9 @@ export function App() {
     stopVisionCamera(true);
     stopSignCamera(true);
     hasConsentedRef.current = false;
+    offlineModeRef.current = false;
     setHasConsented(false);
+    setOfflineMode(false);
     setShowConsentModal(true);
     try {
       localStorage.removeItem(CONSENT_STORAGE_KEY);
@@ -658,7 +720,7 @@ export function App() {
       // Ignore storage errors
     }
     void speakText(
-      'Consent withdrawn. Cameras stopped and no frames are stored. Tap Yes, I Agree or say Yes if you choose to continue.'
+      'Consent withdrawn. Cameras stopped and no frames are stored. Tap Yes, continue or No, use offline mode.'
     );
   }, [stopVisionCamera, stopSignCamera, speakText]);
 
@@ -756,7 +818,8 @@ export function App() {
           image_base64: base64Data,
           mode: apiMode,
           question: activeQ,
-          language: selectedLangRef.current
+          language: selectedLangRef.current,
+          offline_mode: offlineModeRef.current
         })
       }, VISION_TIMEOUT_MS);
 
@@ -828,7 +891,7 @@ export function App() {
     speakText("Scanning label text. Please hold steady...");
 
     try {
-      if (vlmProvider) {
+      if (vlmProvider && !offlineModeRef.current) {
         let res: Response;
         if (typeof imageSource === 'string') {
           res = await fetchWithTimeout('/api/vision/detect-base64', {
@@ -1133,7 +1196,17 @@ export function App() {
         cmd.includes('हाँ') ||
         cmd.includes('होय')
       ) {
-        acceptConsent();
+        acceptConsent(false);
+        return;
+      }
+      if (
+        cmd.includes('offline') ||
+        cmd === 'no' ||
+        cmd.includes('nahi') ||
+        cmd.includes('नहीं') ||
+        cmd.includes('नाही')
+      ) {
+        acceptConsent(true);
         return;
       }
       setShowConsentModal(true);
@@ -1376,15 +1449,18 @@ export function App() {
     }
 
     // 9. Tab switching & UI commands
-    if (cmd.includes('drishti') || cmd.includes('dristhi') || cmd.includes('dristi') || cmd.includes('dhrishti') || cmd.includes('vision') || cmd.includes('camera') || cmd.includes('eye') || cmd.includes('दृष्टि')) {
+    if (cmd.includes('home') || cmd.includes('overview') || cmd.includes('मुख्य')) {
+      switchTab('overview');
+      void speakText('Returned to Home screen.');
+    } else if (cmd.includes('drishti') || cmd.includes('dristhi') || cmd.includes('dristi') || cmd.includes('dhrishti') || cmd.includes('vision') || cmd.includes('camera') || cmd.includes('eye') || cmd.includes('दृष्टि')) {
       switchTab('drishti');
       void speakText('Opening Drishti Visual Assistant. Say start camera, what do you see, or read this medicine label.');
     } else if (cmd.includes('samvaad') || cmd.includes('samvad') || cmd.includes('samvard') || cmd.includes('sanvad') || cmd.includes('sign') || cmd.includes('hand') || cmd.includes('gesture') || cmd.includes('संवाद') || cmd.includes('इशारा')) {
       switchTab('samvaad');
       void speakText('Opening Samvaad 8-gesture speech demo.');
-    } else if (cmd.includes('contrast')) {
-      setHighContrast(prev => !prev);
-      void speakText('Toggled high contrast mode.');
+    } else if (cmd.includes('contrast') || cmd.includes('theme')) {
+      setLightTheme(prev => !prev);
+      void speakText('Switched display theme.');
     } else if (cmd.includes('text') || cmd.includes('font') || cmd.includes('large')) {
       setLargeFont(prev => !prev);
       void speakText('Toggled large font mode.');
@@ -1456,7 +1532,7 @@ export function App() {
             const formData = new FormData();
             formData.append('file', audioBlob, filename);
             formData.append('language', selectedLang === 'en' ? 'auto' : selectedLang);
-            formData.append('engine', micEngine);
+            formData.append('engine', offlineModeRef.current ? 'whisper' : micEngine);
 
             const res = await fetchWithTimeout('/api/speech/transcribe', {
               method: 'POST',
@@ -1469,10 +1545,13 @@ export function App() {
               setDetectedSpeechLang(data.language || null);
               setActiveSpeechEngine(data.engine || null);
               if (text) {
+                setMicError(null);
                 setVoiceTranscript(text);
                 executeVoiceCommandRef.current(text);
               } else {
-                speakText("I didn't catch any speech. Please speak closer to the microphone and tap Speak to SAHAAY again.");
+                const msg = "I can't hear you. Tap the mic and try again.";
+                setMicError(msg);
+                speakText(msg, true);
               }
             } else {
               const errData = await res.json().catch(() => ({}));
@@ -1604,6 +1683,7 @@ export function App() {
     const apiMode = drishtiSubMode === 'currency' ? 'currency' : 'scene';
     formData.append('mode', apiMode);
     formData.append('language', selectedLang);
+    formData.append('offline_mode', String(offlineModeRef.current));
     if (visionQuestion.trim()) {
       formData.append('question', visionQuestion.trim());
     }
@@ -1771,1105 +1851,1080 @@ export function App() {
     }
   };
 
+  const primaryLangs = LANGUAGES.filter(l => l.code === 'en' || l.code === 'hi' || l.code === 'mr');
+  const extraLangs = LANGUAGES.filter(l => l.code !== 'en' && l.code !== 'hi' && l.code !== 'mr');
+  const isHindiOrMarathi = selectedLang === 'hi' || selectedLang === 'mr';
+
+  const leftSectorActive = Boolean(visionResult?.detections?.some(d => d.sector === 'left'));
+  const aheadSectorActive = Boolean(
+    visionResult?.detections?.some(d => d.sector === 'center' || d.sector === 'ahead')
+  );
+  const rightSectorActive = Boolean(visionResult?.detections?.some(d => d.sector === 'right'));
+
+  const displayedSign = pendingSign ?? (signResult?.recognized ? signResult : null);
+  const activeHeadline = extractLabelHeadline(ocrResult);
+
+  if (showConsentModal || !hasConsented) {
+    return (
+      <ConsentView
+        hasConsented={hasConsented}
+        hasCloudBackend={Boolean(vlmProvider || sarvamAvailable)}
+        isListening={isListening}
+        isTranscribing={isTranscribing}
+        selectedLang={selectedLang}
+        onAcceptCloud={() => acceptConsent(false)}
+        onAcceptOffline={() => acceptConsent(true)}
+        onSpeakNotice={speakConsentPrompt}
+        onToggleVoice={toggleListening}
+        onWithdrawConsent={withdrawConsent}
+      />
+    );
+  }
+
   return (
-    <div className="app-container">
-      {showConsentModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="consent-dialog-title"
-          aria-describedby="consent-dialog-desc"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9999,
-            backgroundColor: 'rgba(2, 6, 23, 0.88)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              maxWidth: '560px',
-              width: '100%',
-              background: '#0f172a',
-              color: '#f8fafc',
-              border: '2px solid #f59e0b',
-              borderRadius: '16px',
-              padding: '1.5rem',
-              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-              <AlertTriangle size={24} color="#f59e0b" aria-hidden="true" />
-              <h2 id="consent-dialog-title" style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700 }}>
-                Safety &amp; Privacy Notice (Assistance Tool Only)
-              </h2>
-            </div>
+    <div className="app-shell">
+      {/* Top Bar */}
+      <header className="top-header" role="banner">
+        <span className="top-header-title">
+          {activeTab === 'overview' ? 'HOME' : activeTab === 'drishti' ? 'DRISHTI' : 'SAMVAAD'}
+        </span>
 
-            <div id="consent-dialog-desc" style={{ fontSize: '0.95rem', lineHeight: 1.6, color: '#e2e8f0' }}>
-              <p style={{ marginBottom: '0.65rem' }}>
-                <strong>1. Not a cane or guide-dog replacement:</strong> Drishti can miss potholes, glass doors, stairs, or moving traffic. Always rely on your primary mobility aid.
-              </p>
-              <p style={{ marginBottom: '0.65rem' }}>
-                <strong>2. Camera &amp; audio processing (no frames stored):</strong>{' '}
-                {vlmProvider || sarvamAvailable
-                  ? 'Cloud AI is currently active on this server. Camera frames and microphone audio are processed in memory and sent to Google, Anthropic, or Sarvam servers without saving frames.'
-                  : 'Currently running local fallback (YOLO + Whisper) with zero frames stored. When a Gemini, Claude, or Sarvam key is configured, camera frames and voice audio are sent to external servers.'}
-              </p>
-              <p style={{ marginBottom: '1rem', color: '#cbd5e1', fontSize: '0.88rem' }}>
-                सहाय एआई केवल एक सहायक टूल है। जारी रखने के लिए <strong>Yes, I Agree</strong> दबाएँ या माइक से <strong>&quot;Yes&quot;</strong> / <strong>&quot;हाँ&quot;</strong> बोलें। You may withdraw consent at any time.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="icon-btn active"
-                autoFocus
-                onClick={acceptConsent}
-                style={{
-                  background: '#16a34a',
-                  borderColor: '#22c55e',
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  padding: '0.75rem 1.25rem',
-                }}
-              >
-                <CheckCircle2 size={18} />
-                <span>Yes, I Agree &amp; Continue</span>
-              </button>
-
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={speakConsentPrompt}
-              >
-                <Volume2 size={18} />
-                <span>Hear Notice Aloud</span>
-              </button>
-
-              <button
-                type="button"
-                className={`icon-btn ${isListening ? 'active' : ''}`}
-                onClick={toggleListening}
-                disabled={isTranscribing}
-              >
-                {isListening ? <MicOff size={18} /> : <Mic size={18} />}
-                <span>{isTranscribing ? 'Listening...' : isListening ? 'Stop Mic' : 'Say "Yes" by Voice'}</span>
-              </button>
-
-              {hasConsented && (
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={withdrawConsent}
-                  style={{ borderColor: '#ef4444', color: '#fca5a5' }}
-                >
-                  <Trash2 size={16} />
-                  <span>Withdraw Consent</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Header */}
-      <header className="app-header" role="banner">
-        <div className="brand-section">
-          <div className="logo-badge" aria-hidden="true">
-            <Sparkles size={24} />
-          </div>
-          <div>
-            <h1 className="brand-title">SAHAAY AI</h1>
-            <div className="brand-sub">सहाय एआई • Voice-First Accessibility Platform</div>
-          </div>
-        </div>
-
-        <div className="header-controls" role="toolbar" aria-label="Accessibility and Language Settings">
-          {/* Sonar Audio Pulse Toggle */}
-          <button 
-            className={`icon-btn ${sonarBeepEnabled ? 'active' : ''}`}
-            onClick={() => {
-              setSonarBeepEnabled(!sonarBeepEnabled);
-              speakText(!sonarBeepEnabled ? "Sonar proximity beeps enabled." : "Sonar beeps muted.");
-            }}
-            title="Toggle Sonar Obstacle Beep"
-          >
-            <Radio size={18} />
-            <span>Sonar: {sonarBeepEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-
-          {/* Language Selector */}
+        <div className="top-header-actions" role="toolbar" aria-label="Theme and Safety Settings">
           <button
-            className="icon-btn"
-            aria-label={`Current language: ${selectedLang}`}
+            type="button"
+            className={`pill-btn ${lightTheme ? 'active' : ''}`}
             onClick={() => {
-              const nextIdx = (LANGUAGES.findIndex(l => l.code === selectedLang) + 1) % LANGUAGES.length;
-              setSelectedLang(LANGUAGES[nextIdx].code);
-              speakText(`Language changed to ${LANGUAGES[nextIdx].label}`);
+              const next = !lightTheme;
+              setLightTheme(next);
+              void speakText(next ? 'Switched to light high-contrast theme.' : 'Switched to dark theme.');
             }}
+            aria-label="Toggle Light or Dark Theme"
           >
-            <Languages size={18} />
-            <span>{LANGUAGES.find(l => l.code === selectedLang)?.native}</span>
+            <SunMoon size={15} aria-hidden="true" />
+            <span>Theme</span>
           </button>
 
-          {/* High Contrast Toggle */}
-          <button 
-            className={`icon-btn ${highContrast ? 'active' : ''}`}
-            onClick={() => {
-              setHighContrast(!highContrast);
-              speakText(!highContrast ? "High contrast mode enabled." : "High contrast mode disabled.");
-            }}
-            aria-label="Toggle High Contrast"
+          <button
+            type="button"
+            className="avatar-btn"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Open Safety, Audio and System Settings"
+            title="Safety, Privacy & Audio Settings"
           >
-            <SunMoon size={18} />
-            <span>Contrast</span>
-          </button>
-
-          {/* Large Font Toggle */}
-          <button 
-            className={`icon-btn ${largeFont ? 'active' : ''}`}
-            onClick={() => {
-              setLargeFont(!largeFont);
-              speakText(!largeFont ? "Large text enabled." : "Standard text enabled.");
-            }}
-            aria-label="Toggle Large Font Size"
-          >
-            <Maximize2 size={18} />
-            <span>Text</span>
+            <User size={16} aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      {/* Navigation Tabs */}
-      <nav className="nav-tabs" aria-label="Module Tabs">
-        <button 
-          className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
-          onClick={() => switchTab('overview')}
-        >
-          <Layers size={18} />
-          <span>Platform Overview</span>
-        </button>
-        <button 
-          className={`tab-btn ${activeTab === 'drishti' ? 'active' : ''}`}
-          onClick={() => {
-            switchTab('drishti');
-            speakText("Navigated to Drishti Visual Assistant.");
-          }}
-        >
-          <Eye size={18} />
-          <span>Drishti: Visual Assistant</span>
-        </button>
-        <button 
-          className={`tab-btn ${activeTab === 'samvaad' ? 'active' : ''}`}
-          onClick={() => {
-            switchTab('samvaad');
-            speakText("Navigated to Samvaad 8-gesture speech demo.");
-          }}
-        >
-          <HandMetal size={18} />
-          <span>Samvaad: Gesture Demo (8 Signs)</span>
-        </button>
-      </nav>
-
       {/* Main Content */}
-      <main id="main-content" role="main">
-        {/* OVERVIEW TAB */}
-        {activeTab === 'overview' && (
-          <section className="hero-section">
-            <div className="hero-tag">
-              <Sparkles size={16} />
-              <span>Voice-First Visual Assistant & Gesture Prototype</span>
-            </div>
+      <main id="main-content" className="app-main" role="main">
+        {micError ? (
+          <ErrorView
+            message={micError}
+            isTranscribing={isTranscribing}
+            onRetryMic={() => {
+              setMicError(null);
+              void toggleListening();
+            }}
+            onDismiss={() => setMicError(null)}
+          />
+        ) : (
+          <>
+            {/* HOME SCREEN */}
+            {activeTab === 'overview' && (
+              <section className="home-screen" aria-label="Home Dashboard">
+                <button
+                  type="button"
+                  className="cloud-status-pill"
+                  onClick={() => setSettingsOpen(true)}
+                  title="Inspect backend engine and privacy settings"
+                >
+                  {offlineMode || !vlmProvider ? (
+                    <CloudOff size={15} color="var(--accent)" aria-hidden="true" />
+                  ) : (
+                    <Cloud size={15} color="var(--accent)" aria-hidden="true" />
+                  )}
+                  <span>
+                    {offlineMode
+                      ? 'Offline Local Mode'
+                      : vlmProvider
+                        ? 'Cloud Vision Active'
+                        : healthStatus === 'online'
+                          ? 'YOLOv8n Local Active'
+                          : 'Backend Offline'}
+                  </span>
+                </button>
 
-            <h2 className="hero-title">
-              SAHAAY AI — Ask & Hear What Is In Front of You
-            </h2>
-            <p className="hero-description">
-              A voice-first accessibility prototype featuring <strong>Drishti</strong> (live camera scene description &amp; audio proximity cues) alongside an early <strong>Samvaad</strong> 8-gesture speech demo.
-            </p>
-
-            {/* Voice Command Bar */}
-            <div className="voice-action-bar">
-              <button 
-                className={`primary-voice-btn ${isListening ? 'listening' : ''}`}
-                onClick={toggleListening}
-                disabled={isTranscribing}
-                aria-label={isListening ? "Stop voice listening" : "Start voice command"}
-              >
-                {isListening ? <MicOff size={22} /> : <Mic size={22} />}
-                <span>
-                  {isTranscribing
-                    ? "Transcribing speech..."
-                    : isListening
-                      ? (micEngine !== 'browser' ? "Recording... (Tap to send)" : "Listening... (Tap to stop)")
-                      : `Speak to SAHAAY (${micEngine === 'auto' ? (sarvamAvailable ? 'Sarvam + Whisper' : 'Whisper AI') : micEngine === 'whisper' ? 'Whisper AI' : 'Browser'})`}
-                </span>
-              </button>
-
-              <button
-                className={`icon-btn ${micEngine !== 'browser' ? 'active' : ''}`}
-                onClick={() => {
-                  const order: Array<'auto' | 'whisper' | 'browser'> = ['auto', 'whisper', 'browser'];
-                  const next = order[(order.indexOf(micEngine) + 1) % order.length];
-                  setMicEngine(next);
-                  const label = next === 'auto' ? 'Auto (Sarvam plus Whisper)' : next === 'whisper' ? 'Whisper AI' : 'Browser Speech';
-                  speakText(`Switched voice engine to ${label}.`);
-                }}
-                style={{ padding: '0.875rem 1.1rem' }}
-                title="Cycle between Auto (Sarvam + Whisper), Whisper AI, and Browser Speech"
-              >
-                <span>Engine: {micEngine === 'auto' ? 'Auto (Sarvam/Whisper)' : micEngine === 'whisper' ? 'Whisper AI' : 'Browser'}</span>
-              </button>
-
-              <button 
-                className="icon-btn"
-                onClick={() => speakText("SAHAAY AI is active. Choose Drishti for vision and medicine identification or Samvaad for sign sentence communication.")}
-                style={{ padding: '0.875rem 1.25rem' }}
-              >
-                <Volume2 size={20} />
-                <span>Read Screen Aloud</span>
-              </button>
-            </div>
-
-            {/* Mic Error Banner */}
-            {micError && (
-              <div style={{ maxWidth: '680px', margin: '0 auto 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#fca5a5', fontSize: '0.9rem' }}>
-                <AlertTriangle size={16} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                {micError}
-              </div>
-            )}
-
-            {/* Live Voice Transcript Bar */}
-            {voiceTranscript && (
-              <div 
-                style={{ 
-                  maxWidth: '680px', 
-                  margin: '0 auto 1.5rem', 
-                  padding: '0.75rem 1.25rem', 
-                  borderRadius: '10px', 
-                  background: 'rgba(6, 182, 212, 0.1)',
-                  border: '1px solid var(--accent-cyan)',
-                  fontSize: '0.95rem',
-                  color: '#e0f2fe'
-                }}
-              >
-                <strong>{activeSpeechEngine || (micEngine === 'browser' ? 'Browser Transcript' : 'AI Transcript')}{detectedSpeechLang ? ` (${detectedSpeechLang.toUpperCase()})` : ''}: </strong>
-                <span>"{voiceTranscript}"</span>
-              </div>
-            )}
-
-            {/* Status Announcement Bar */}
-            <div 
-              style={{ 
-                maxWidth: '680px', 
-                margin: '0 auto 2.5rem', 
-                padding: '0.75rem 1.25rem', 
-                borderRadius: '10px', 
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px dashed var(--border-color)',
-                fontSize: '0.9rem',
-                color: 'var(--text-secondary)'
-              }}
-              aria-live="polite"
-            >
-              <strong>Voice Audio Status: </strong>
-              <span>{voiceAnnouncement}</span>
-            </div>
-
-            {/* Backend Health Badge */}
-            <div className="health-status-card" aria-label="Backend Server Status">
-              <div className="health-info">
-                <span className={`status-dot ${healthStatus}`} />
-                <div>
-                  <div className="health-text-primary">
-                    FastAPI Backend: {healthStatus === 'online' ? 'Connected & Healthy' : healthStatus === 'loading' ? 'Checking connection...' : 'Offline (Start backend server)'}
-                  </div>
-                  <div className="health-text-secondary">
-                    {healthStatus === 'online' && health ? (
-                      <>Endpoint: <code>/api/health</code> • Latency: {latency}ms • v{health.version}</>
-                    ) : (
-                      'Run uvicorn in backend/'
-                    )}
-                  </div>
+                {/* Language Pills */}
+                <div className="lang-row" role="group" aria-label="Select spoken language">
+                  {primaryLangs.map(lang => (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      className={`lang-pill ${selectedLang === lang.code ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedLang(lang.code);
+                        void speakText(`Language changed to ${lang.label}`);
+                      }}
+                    >
+                      {lang.native}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`lang-pill ${showMoreLangs || extraLangs.some(l => l.code === selectedLang) ? 'active' : ''}`}
+                    onClick={() => setShowMoreLangs(prev => !prev)}
+                    aria-expanded={showMoreLangs}
+                    title="Show Tamil, Telugu and Bengali"
+                  >
+                    {extraLangs.find(l => l.code === selectedLang)?.native || '+ More'}
+                  </button>
                 </div>
-              </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                {health && (
-                  <div className="health-services-pills">
-                    <span className="service-pill">
-                      <CheckCircle2 size={12} color="#10b981" /> Vision: {vlmProvider ? `${vlmProvider.toUpperCase()} VLM + YOLOv8n` : 'YOLOv8n Local (80 classes)'}
-                    </span>
-                    <span className="service-pill">
-                      <CheckCircle2 size={12} color="#10b981" /> Samvaad: 8-Gesture Demo
-                    </span>
-                    <span className="service-pill">
-                      <CheckCircle2 size={12} color="#10b981" /> Speech: {sarvamAvailable ? 'Sarvam AI + Whisper' : 'Whisper-base (English best)'}
-                    </span>
+                {showMoreLangs && (
+                  <div className="lang-row" role="group" aria-label="Additional Indian languages">
+                    {extraLangs.map(lang => (
+                      <button
+                        key={lang.code}
+                        type="button"
+                        className={`lang-pill ${selectedLang === lang.code ? 'active' : ''}`}
+                        onClick={() => {
+                          setSelectedLang(lang.code);
+                          setShowMoreLangs(false);
+                          void speakText(`Language changed to ${lang.label}`);
+                        }}
+                      >
+                        {lang.native}
+                      </button>
+                    ))}
                   </div>
                 )}
-                <button className="icon-btn" onClick={checkHealth} title="Refresh Status">
-                  <RefreshCw size={16} />
-                </button>
-              </div>
-            </div>
 
-            {/* Modules Grid */}
-            <div className="modules-container">
-              <div className="modules-grid">
-                <article className="module-card">
-                  <div className="module-icon drishti-icon">
-                    <Eye size={28} />
+                {/* Central Mic Action */}
+                <div className="mic-hero-wrap">
+                  <div className="mic-ring-outer">
+                    <button
+                      type="button"
+                      className={`mic-circle-btn ${isListening ? 'listening' : ''}`}
+                      onClick={toggleListening}
+                      disabled={isTranscribing}
+                      aria-label={isListening ? 'Stop voice listening' : 'Tap and speak'}
+                    >
+                      {isListening ? <MicOff size={34} /> : <Mic size={34} />}
+                    </button>
                   </div>
-                  <div className="module-header">
-                    <h3 className="module-title">Drishti (Primary Flow)</h3>
-                    <div className="module-native-title">दृष्टि • Visual Assistant &amp; Audio Guidance</div>
-                  </div>
-                  <p className="module-description">
-                    Continuous live camera narration ({vlmProvider ? `${vlmProvider.toUpperCase()} VLM` : 'YOLOv8n local + VLM-ready'}), spatial orientation (left / ahead / right), qualitative closeness (very close / nearby / far), sonar proximity cues, and medicine/document reading.
-                  </p>
-                  <button className="module-cta-btn" onClick={() => switchTab('drishti')}>
-                    <span>Open Drishti Visual Assistant</span>
-                    <ArrowRight size={16} />
-                  </button>
-                </article>
-
-                <article className="module-card">
-                  <div className="module-icon samvaad-icon">
-                    <HandMetal size={28} />
-                  </div>
-                  <div className="module-header">
-                    <h3 className="module-title">Samvaad (Prototype Demo)</h3>
-                    <div className="module-native-title">संवाद • Gesture-to-Speech (8 Sample Gestures)</div>
-                  </div>
-                  <p className="module-description">
-                    Experimental OpenCV hand-contour prototype mapping 8 sample hand gestures into bilingual Hindi &amp; English speech (not full ISL grammar).
-                  </p>
-                  <button className="module-cta-btn" onClick={() => switchTab('samvaad')}>
-                    <span>Open 8-Gesture Demo</span>
-                    <ArrowRight size={16} />
-                  </button>
-                </article>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* DRISHTI VISION & OCR STUDIO TAB */}
-        {activeTab === 'drishti' && (
-          <section className="studio-container">
-            <div className="studio-card">
-              <div className="studio-header">
-                <div className="studio-title-area">
-                  <Eye size={24} color="var(--accent-cyan)" />
-                  <div>
-                    <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Drishti Visual Assistant</h2>
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                      Engine: {visionResult?.vision_engine || (vlmProvider ? `${vlmProvider.toUpperCase()} VLM + YOLOv8n` : 'YOLOv8n Local (80 classes — add GEMINI_API_KEY for full scene narration)')}
-                    </div>
-                  </div>
+                  <span className="mic-label">
+                    {isTranscribing
+                      ? 'Transcribing speech...'
+                      : isListening
+                        ? 'Listening... Tap to send'
+                        : 'Tap and speak'}
+                  </span>
                 </div>
 
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  {/* Mode Selector */}
-                  <button 
-                    className={`icon-btn ${drishtiSubMode === 'vision' ? 'active' : ''}`}
+                {/* Primary Stacked Action Cards */}
+                <div className="action-stack">
+                  <button
+                    type="button"
+                    className="home-action-card"
                     onClick={() => {
                       setDrishtiSubMode('vision');
-                      speakText("Switched to Live Scene mode. I will describe what I see.");
+                      drishtiSubModeRef.current = 'vision';
+                      pendingVisionActionRef.current = 'scene';
+                      switchTab('drishti');
                     }}
                   >
-                    <Eye size={16} />
+                    <span className="action-icon-box" aria-hidden="true">
+                      <Eye size={20} />
+                    </span>
+                    <span className="action-card-title">Describe what&apos;s around me</span>
+                    <ChevronRight size={18} color="var(--text-muted)" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="home-action-card"
+                    onClick={() => {
+                      setDrishtiSubMode('ocr');
+                      drishtiSubModeRef.current = 'ocr';
+                      pendingVisionActionRef.current = 'ocr';
+                      switchTab('drishti');
+                    }}
+                  >
+                    <span className="action-icon-box" aria-hidden="true">
+                      <FileText size={20} />
+                    </span>
+                    <span className="action-card-title">Read a label</span>
+                    <ChevronRight size={18} color="var(--text-muted)" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="home-action-card"
+                    onClick={() => {
+                      switchTab('samvaad');
+                      void speakText('Opening Samvaad 8-gesture speech demo.');
+                    }}
+                  >
+                    <span className="action-icon-box" aria-hidden="true">
+                      <HandMetal size={20} />
+                    </span>
+                    <span className="action-card-title">Gesture demo</span>
+                    <ChevronRight size={18} color="var(--text-muted)" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Live Voice & Caption Card */}
+                <div className="sahaay-live-box" aria-live="polite">
+                  <div className="speaking-label">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <Volume2 size={14} aria-hidden="true" />
+                      SAHAAY
+                    </span>
+                    {activeSpeechEngine && (
+                      <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                        {activeSpeechEngine}{detectedSpeechLang ? ` • ${detectedSpeechLang.toUpperCase()}` : ''}
+                      </span>
+                    )}
+                  </div>
+                  {voiceTranscript && (
+                    <div style={{ fontSize: '0.82rem', color: 'var(--accent)', fontWeight: 700, marginBottom: '0.25rem' }}>
+                      &quot;{voiceTranscript}&quot;
+                    </div>
+                  )}
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                    {voiceAnnouncement}
+                  </p>
+                </div>
+              </section>
+            )}
+
+            {/* DRISHTI TAB (LIVE VISION, CURRENCY & MEDICINE LABEL RESULT) */}
+            {activeTab === 'drishti' && (
+              <section style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }} aria-label="Drishti Visual Assistant">
+                {/* Compact Mode Switcher */}
+                <div className="submode-bar" role="tablist" aria-label="Drishti Mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drishtiSubMode === 'vision'}
+                    className={`submode-pill ${drishtiSubMode === 'vision' ? 'active' : ''}`}
+                    onClick={() => {
+                      setDrishtiSubMode('vision');
+                      drishtiSubModeRef.current = 'vision';
+                      void speakText('Live scene description mode.');
+                    }}
+                  >
+                    <Eye size={14} aria-hidden="true" />
                     <span>Live Scene</span>
                   </button>
 
-                  <button 
-                    className={`icon-btn ${drishtiSubMode === 'currency' ? 'active' : ''}`}
-                    onClick={() => {
-                      setDrishtiSubMode('currency');
-                      speakText("Switched to experimental currency check mode. Please verify notes by touch as well.");
-                    }}
-                  >
-                    <Sparkles size={16} />
-                    <span>Currency (Experimental)</span>
-                  </button>
-
-                  <button 
-                    className={`icon-btn ${drishtiSubMode === 'ocr' ? 'active' : ''}`}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={drishtiSubMode === 'ocr'}
+                    className={`submode-pill ${drishtiSubMode === 'ocr' ? 'active' : ''}`}
                     onClick={() => {
                       setDrishtiSubMode('ocr');
-                      speakText("Switched to Document and Label Reader mode.");
+                      drishtiSubModeRef.current = 'ocr';
+                      void speakText('Medicine and label reader mode.');
                     }}
                   >
-                    <FileText size={16} />
-                    <span>Read Label / OCR</span>
-                  </button>
-
-                  {isVisionCameraActive && drishtiSubMode !== 'ocr' && (
-                    <button
-                      className={`icon-btn ${autoVisionSpeak ? 'active' : ''}`}
-                      onClick={() => {
-                        setAutoVisionSpeak(!autoVisionSpeak);
-                        speakText(!autoVisionSpeak ? "Auto-See and Speak turned on." : "Auto-See and Speak paused.");
-                      }}
-                      title="Automatically describe what camera sees every 5.5 seconds"
-                    >
-                      <Volume2 size={16} />
-                      <span>Auto-Speak: {autoVisionSpeak ? 'ON' : 'OFF'}</span>
-                    </button>
-                  )}
-
-                  {isVisionCameraActive && (
-                    <button className="icon-btn" onClick={flipVisionCamera} title="Flip Front / Back Camera">
-                      <SwitchCamera size={18} />
-                      <span>Flip Camera</span>
-                    </button>
-                  )}
-
-                  {!isVisionCameraActive ? (
-                    <button className="icon-btn active" onClick={() => startVisionCamera()}>
-                      <Camera size={18} />
-                      <span>Start Camera</span>
-                    </button>
-                  ) : (
-                    <button className="icon-btn" onClick={() => stopVisionCamera()}>
-                      <CameraOff size={18} />
-                      <span>Stop Camera</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Safety Boundary Notice */}
-              <div
-                role="note"
-                aria-label="Safety boundary notice"
-                style={{
-                  padding: '0.65rem 1.5rem',
-                  background: 'rgba(245, 158, 11, 0.12)',
-                  borderBottom: '1px solid rgba(245, 158, 11, 0.35)',
-                  color: '#fde68a',
-                  fontSize: '0.85rem',
-                  lineHeight: '1.4',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.5rem'
-                }}
-              >
-                <AlertTriangle size={16} style={{ flexShrink: 0, color: '#f59e0b' }} />
-                <span>
-                  <strong>Safety Boundary:</strong> Drishti is an AI assistance tool only. It can miss moving vehicles, potholes, or transparent objects—never use it as a replacement for a white cane, guide dog, or mobility training.
-                </span>
-              </div>
-
-              {/* Experimental Currency Warning */}
-              {drishtiSubMode === 'currency' && (
-                <div
-                  role="alert"
-                  style={{
-                    padding: '0.65rem 1.5rem',
-                    background: 'rgba(239, 68, 68, 0.14)',
-                    borderBottom: '1px solid rgba(239, 68, 68, 0.4)',
-                    color: '#fecaca',
-                    fontSize: '0.85rem'
-                  }}
-                >
-                  <strong>Experimental Warning:</strong> Color-based currency guessing is unreliable under varied lighting and can misidentify ₹10/₹50/₹500 notes. Never rely on this alone for money—verify by tactile markings or human assistance.
-                </div>
-              )}
-
-              {/* OCR Limitation Notice */}
-              {drishtiSubMode === 'ocr' && (
-                <div
-                  role="note"
-                  style={{
-                    padding: '0.65rem 1.5rem',
-                    background: 'rgba(6, 182, 212, 0.1)',
-                    borderBottom: '1px solid rgba(6, 182, 212, 0.3)',
-                    color: '#a5f3fc',
-                    fontSize: '0.85rem'
-                  }}
-                >
-                  <strong>Assistive OCR Notice:</strong>{' '}
-                  {vlmProvider
-                    ? 'Using configured VLM for printed text & labels. Never treat AI readings as medical verification.'
-                    : `Running local Tesseract.js OCR (English 'eng' print only${selectedLang !== 'en' ? '; set GEMINI_API_KEY for Hindi/Marathi OCR' : ''}). Works best on large, flat, well-lit text—never use unclear readings as medical verification.`}
-                </div>
-              )}
-
-              {/* Camera Error Alert */}
-              {visionCameraError && (
-                <div style={{ padding: '0.875rem 1.5rem', background: 'rgba(239, 68, 68, 0.15)', borderBottom: '1px solid #ef4444', color: '#fca5a5', fontSize: '0.9rem', lineHeight: '1.4' }}>
-                  <AlertTriangle size={18} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                  {visionCameraError}
-                </div>
-              )}
-
-              {/* Action / Network Error Alert */}
-              {visionActionError && (
-                <div role="alert" style={{ padding: '0.75rem 1.5rem', background: 'rgba(239, 68, 68, 0.14)', borderBottom: '1px solid #ef4444', color: '#fecaca', fontSize: '0.88rem' }}>
-                  <AlertTriangle size={16} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                  {visionActionError}
-                </div>
-              )}
-
-              {/* Video Viewport */}
-              <div className="video-view-wrapper">
-                {visionResult?.obstacle_alert && (
-                  <div className="obstacle-alert-banner">
-                    <AlertTriangle size={18} />
-                    <span>Close Visual Object Cue (Experimental — rely on your cane)</span>
-                  </div>
-                )}
-
-                <video 
-                  ref={visionVideoRef} 
-                  className="camera-feed" 
-                  autoPlay
-                  playsInline 
-                  muted 
-                  style={{ display: isVisionCameraActive ? 'block' : 'none' }}
-                />
-                <canvas ref={visionCanvasRef} className="bbox-canvas" />
-
-                {!isVisionCameraActive && (
-                  <div className="camera-placeholder">
-                    {drishtiSubMode === 'ocr' ? (
-                      <Pill size={48} style={{ opacity: 0.3, marginBottom: '1rem', color: '#06b6d4' }} />
-                    ) : (
-                      <Camera size={48} style={{ opacity: 0.3, marginBottom: '1rem' }} />
-                    )}
-                    <p style={{ fontSize: '1.1rem', fontWeight: 600 }}>
-                      {drishtiSubMode === 'ocr' ? 'Medicine & Document Reader' : 'Drishti Vision Camera is currently off'}
-                    </p>
-                    <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: '0.35rem', maxWidth: '480px', margin: '0.35rem auto 0' }}>
-                      {drishtiSubMode === 'ocr' 
-                        ? 'Say "Read this medicine label" or tap "Snap Medicine Photo" below.' 
-                        : 'Say "Start camera" or "What do you see?", or tap "Take Phone Camera Photo" below.'}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* VLM Fallback Error Notice */}
-              {visionResult?.vlm_error && (
-                <div style={{ padding: '0.6rem 1.5rem', background: 'rgba(239, 68, 68, 0.12)', borderTop: '1px solid rgba(239, 68, 68, 0.35)', color: '#fca5a5', fontSize: '0.82rem' }}>
-                  <strong>VLM API Notice (fell back to YOLOv8n): </strong>
-                  <span>{visionResult.vlm_error}</span>
-                </div>
-              )}
-
-              {/* OCR Unclear Warning */}
-              {ocrResult?.unclear && (
-                <div role="alert" style={{ padding: '0.7rem 1.5rem', background: 'rgba(245, 158, 11, 0.16)', borderTop: '1px solid rgba(245, 158, 11, 0.45)', color: '#fde68a', fontSize: '0.85rem' }}>
-                  <strong>Unclear Text Warning: </strong>
-                  <span>Label text appears blurry or low-confidence{ocrResult.ocr_confidence != null ? ` (${ocrResult.ocr_confidence}%)` : ''}. Move closer in brighter light and say &quot;Try again&quot;. Do not guess medicine details.</span>
-                </div>
-              )}
-
-              {/* OCR Entity Highlights Bar */}
-              {ocrResult?.entities && (
-                <div className="entity-cards-container">
-                  {ocrResult.entities.dosage && (
-                    <div className="entity-pill-card">
-                      <div className="entity-label">Dosage Text</div>
-                      <div className="entity-value">{ocrResult.entities.dosage}</div>
-                    </div>
-                  )}
-                  {ocrResult.entities.expiry && (
-                    <div className="entity-pill-card">
-                      <div className="entity-label">Expiry Text</div>
-                      <div className="entity-value">{ocrResult.entities.expiry}</div>
-                    </div>
-                  )}
-                  {ocrResult.entities.mfg && (
-                    <div className="entity-pill-card">
-                      <div className="entity-label">Mfg Date Text</div>
-                      <div className="entity-value">{ocrResult.entities.mfg}</div>
-                    </div>
-                  )}
-                  {ocrResult.entities.price && (
-                    <div className="entity-pill-card">
-                      <div className="entity-label">Price Text</div>
-                      <div className="entity-value">{ocrResult.entities.price}</div>
-                    </div>
-                  )}
-                  {ocrResult.entities.warning && (
-                    <div className="entity-pill-card" style={{ borderColor: '#ef4444' }}>
-                      <div className="entity-label" style={{ color: '#ef4444' }}>Notice / Warning</div>
-                      <div className="entity-value" style={{ fontSize: '0.9rem' }}>{ocrResult.entities.warning}</div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Raw OCR Text Verification Box */}
-              {ocrResult?.full_text && (
-                <div style={{ padding: '0.75rem 1.75rem', background: 'rgba(255,255,255,0.03)', borderTop: '1px solid var(--border-color)', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  <strong>Raw Scanned Text{ocrResult.ocr_confidence != null ? ` (OCR ${ocrResult.ocr_confidence}%)` : ''}: </strong>
-                  <span style={{ fontFamily: 'monospace' }}>{ocrResult.full_text}</span>
-                </div>
-              )}
-
-              {/* Voice Narration Output Bar */}
-              {(visionResult || ocrResult) && (
-                <div className="narration-box" role="status">
-                  <Volume2 size={24} color="var(--accent-cyan)" />
-                  <div>
-                    <strong>Voice Guidance: </strong>
-                    <span>{ocrResult?.speech_summary || visionResult?.narration}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Optional Question Input for VLM Scene QA */}
-              {drishtiSubMode === 'vision' && (
-                <div style={{ padding: '0.75rem 1.75rem', borderTop: '1px solid var(--border-color)', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', background: 'rgba(255,255,255,0.01)' }}>
-                  <input
-                    type="text"
-                    value={visionQuestion}
-                    onChange={(e) => setVisionQuestion(e.target.value)}
-                    placeholder="Ask a question about the scene (e.g. 'Is there a door?' or 'Read that sign')..."
-                    aria-label="Ask a question about what the camera sees"
-                    style={{
-                      flex: 1,
-                      minWidth: '220px',
-                      padding: '0.55rem 0.85rem',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border-color)',
-                      background: 'rgba(15, 23, 42, 0.7)',
-                      color: '#fff',
-                      fontSize: '0.9rem'
-                    }}
-                  />
-                  {visionQuestion && (
-                    <button className="icon-btn" onClick={() => setVisionQuestion('')}>
-                      Clear
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Controls Footer */}
-              <div className="studio-controls">
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {isVisionCameraActive && (
-                    <button 
-                      className="primary-voice-btn" 
-                      onClick={() => {
-                        if (drishtiSubMode === 'ocr' && visionVideoRef.current) {
-                          const frameUrl = captureVideoFrameDataUrl(visionVideoRef.current, 0.92);
-                          if (frameUrl) void runDocumentOCR(frameUrl);
-                        } else {
-                          void captureAndAnalyzeVision(true);
-                        }
-                      }}
-                      disabled={isAnalyzingVision}
-                      style={{ padding: '0.6rem 1.25rem', fontSize: '0.95rem' }}
-                    >
-                      <Play size={16} />
-                      <span>{isAnalyzingVision ? "Analyzing..." : drishtiSubMode === 'ocr' ? "Scan Text Now" : "Analyze Current View"}</span>
-                    </button>
-                  )}
-
-                  {/* Native Mobile Camera Snap Button */}
-                  <label className="primary-voice-btn" style={{ cursor: 'pointer', background: 'linear-gradient(135deg, #059669, #10b981)', padding: '0.6rem 1.25rem', fontSize: '0.95rem' }}>
-                    <Smartphone size={18} />
-                    <span>{drishtiSubMode === 'ocr' ? 'Snap Medicine Photo' : 'Take Phone Camera Photo'}</span>
-                    <input 
-                      type="file" 
-                      accept="image/*" 
-                      capture="environment" 
-                      onChange={handleVisionPhoto} 
-                      style={{ display: 'none' }} 
-                    />
-                  </label>
-
-                  <label className="icon-btn" style={{ cursor: 'pointer' }}>
-                    <Upload size={16} />
-                    <span>Upload Image</span>
-                    <input type="file" accept="image/*" onChange={handleVisionPhoto} style={{ display: 'none' }} />
-                  </label>
-
-                  <button
-                    className={`icon-btn ${isListening ? 'active' : ''}`}
-                    onClick={toggleListening}
-                    disabled={isTranscribing}
-                    title="Speak commands: 'What do you see', 'Read this medicine label', 'Repeat', 'Change language to Marathi'"
-                  >
-                    {isListening ? <MicOff size={16} /> : <Mic size={16} />}
-                    <span>{isTranscribing ? "Transcribing..." : isListening ? "Stop & Send" : "Ask by Voice"}</span>
+                    <Pill size={14} aria-hidden="true" />
+                    <span>Read Label</span>
                   </button>
 
                   <button
-                    className="icon-btn"
-                    onClick={() => void speakText(lastGuidanceRef.current || voiceAnnouncement)}
-                    title="Repeat last spoken result (or say 'Repeat')"
-                  >
-                    <Volume2 size={16} />
-                    <span>Repeat</span>
-                  </button>
-
-                  <button
-                    className="icon-btn"
-                    onClick={retryLastVisionOp}
-                    disabled={isAnalyzingVision}
-                    title="Retry last scan (or say 'Try again')"
-                  >
-                    <RotateCcw size={16} />
-                    <span>Try Again</span>
-                  </button>
-                </div>
-
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  {drishtiSubMode === 'ocr' 
-                    ? (ocrResult ? `Lines Read: ${ocrResult.lines.length}` : 'Ready to scan text') 
-                    : `Detected Objects: ${visionResult?.detections.length || 0}`}
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* SAMVAAD SIGN STUDIO TAB */}
-        {activeTab === 'samvaad' && (
-          <section className="studio-container">
-            <div className="studio-card">
-              <div className="studio-header">
-                <div className="studio-title-area">
-                  <HandMetal size={24} color="#ec4899" />
-                  <div>
-                    <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>Samvaad Gesture-to-Speech Demo</h2>
-                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>8 Sample Hand Gestures via OpenCV Contour &amp; Landmark Heuristics (Not Full ISL)</div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <button
-                    className={`icon-btn ${requireSignConfirm ? 'active' : ''}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={drishtiSubMode === 'currency'}
+                    className={`submode-pill ${drishtiSubMode === 'currency' ? 'active' : ''}`}
                     onClick={() => {
-                      const next = !requireSignConfirm;
-                      setRequireSignConfirm(next);
-                      speakText(next ? 'Confirmation before speaking turned on.' : 'Confirmation before speaking turned off.');
+                      setDrishtiSubMode('currency');
+                      drishtiSubModeRef.current = 'currency';
+                      void speakText('Experimental currency mode. Always verify notes by touch.');
                     }}
-                    title="Show recognized gesture text and require confirmation before speaking"
                   >
-                    <CheckCircle2 size={16} />
-                    <span>Confirm Before Speak: {requireSignConfirm ? 'ON' : 'OFF'}</span>
+                    <Banknote size={14} aria-hidden="true" />
+                    <span>Currency</span>
                   </button>
-
-                  {isSignCameraActive && (
-                    <button className="icon-btn" onClick={flipSignCamera} title="Flip Front / Back Camera">
-                      <SwitchCamera size={18} />
-                      <span>Flip Camera</span>
-                    </button>
-                  )}
-
-                  {!isSignCameraActive ? (
-                    <button className="icon-btn active" onClick={() => startSignCamera()}>
-                      <Camera size={18} />
-                      <span>Start Hand Camera</span>
-                    </button>
-                  ) : (
-                    <button className="icon-btn" onClick={() => stopSignCamera()}>
-                      <CameraOff size={18} />
-                      <span>Stop Camera</span>
-                    </button>
-                  )}
                 </div>
-              </div>
 
-              {/* Honest Demo Scope Banner */}
-              <div
-                role="note"
-                style={{
-                  padding: '0.6rem 1.5rem',
-                  background: 'rgba(236, 72, 153, 0.1)',
-                  borderBottom: '1px solid rgba(236, 72, 153, 0.3)',
-                  color: '#fbcfe8',
-                  fontSize: '0.85rem'
-                }}
-              >
-                <strong>Demo Scope Notice:</strong> This is a gesture-to-speech prototype recognizing 8 static sample poses via OpenCV/landmark heuristics—it is not full Indian Sign Language (ISL) translation, which requires grammar, movement, and facial expressions.
-              </div>
-
-              {/* Sign Camera Error Alert */}
-              {signCameraError && (
-                <div style={{ padding: '0.875rem 1.5rem', background: 'rgba(239, 68, 68, 0.15)', borderBottom: '1px solid #ef4444', color: '#fca5a5', fontSize: '0.9rem', lineHeight: '1.4' }}>
-                  <AlertTriangle size={18} style={{ verticalAlign: 'middle', marginRight: '6px' }} />
-                  {signCameraError}
-                </div>
-              )}
-
-              {/* Video Viewport for Hand Tracking */}
-              <div className="video-view-wrapper">
-                <video 
-                  ref={signVideoRef} 
-                  className="camera-feed" 
-                  autoPlay
-                  playsInline 
-                  muted 
-                  style={{ display: isSignCameraActive ? 'block' : 'none' }}
-                />
-                <canvas ref={signCanvasRef} className="bbox-canvas" />
-
-                {!isSignCameraActive && (
-                  <div className="camera-placeholder">
-                    <HandMetal size={48} style={{ opacity: 0.3, marginBottom: '1rem', color: '#ec4899' }} />
-                    <p style={{ fontSize: '1.1rem', fontWeight: 600 }}>Hand Sign Camera is currently off</p>
-                    <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: '0.35rem', maxWidth: '480px', margin: '0.35rem auto 0' }}>
-                      Click <strong>&quot;Start Hand Camera&quot;</strong> or tap <strong>&quot;Snap Hand Photo with Phone&quot;</strong> to detect one of the 8 sample poses.
-                    </p>
+                {/* Error Alerts */}
+                {visionCameraError && (
+                  <div className="medical-banner" role="alert" style={{ justifyContent: 'flex-start', textAlign: 'left' }}>
+                    <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+                    <span>{visionCameraError}</span>
                   </div>
                 )}
-              </div>
 
-              {/* Confirmation Step Banner before Speaking */}
-              {pendingSign && (
-                <div
-                  role="region"
-                  aria-label="Confirm detected gesture before speaking"
-                  style={{
-                    padding: '1rem 1.5rem',
-                    background: 'rgba(16, 185, 129, 0.12)',
-                    borderTop: '1px solid rgba(16, 185, 129, 0.45)',
-                    borderBottom: '1px solid rgba(16, 185, 129, 0.45)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '0.75rem',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#6ee7b7', textTransform: 'uppercase' }}>
-                      Confirm Detected Gesture Before Speaking
-                    </div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#fff', marginTop: '0.15rem' }}>
-                      {pendingSign.gesture} — &quot;{pendingSign.phrase_en}&quot; / {pendingSign.phrase_hi}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
-                      Heuristic match score: {Math.round(pendingSign.confidence * 100)}% (threshold {Math.round((pendingSign.threshold ?? 0.6) * 100)}%)
-                    </div>
+                {visionActionError && (
+                  <div className="medical-banner" role="alert" style={{ justifyContent: 'flex-start', textAlign: 'left' }}>
+                    <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+                    <span>{visionActionError}</span>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                )}
+
+                {drishtiSubMode === 'currency' && (
+                  <div className="safety-footer-pill" role="alert" style={{ borderColor: '#dc2626' }}>
+                    <AlertTriangle size={18} color="#f5c518" style={{ flexShrink: 0 }} />
+                    <span>Experimental color cue only — always verify currency by tactile markings.</span>
+                  </div>
+                )}
+
+                {/* READ LABEL RESULT VIEW (Screen 5 when OCR result is available) */}
+                {drishtiSubMode === 'ocr' && ocrResult ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                      <h2 style={{ fontSize: '1.35rem', fontWeight: 800 }}>Medicine Label</h2>
+                      <div style={{ display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          onClick={() => {
+                            setOcrResult(null);
+                            if (!isVisionCameraActive) void startVisionCamera();
+                          }}
+                        >
+                          <RotateCcw size={14} />
+                          <span>Scan New</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {(ocrResult.is_medical_verification || ocrResult.entities?.dosage || ocrResult.entities?.expiry || ocrResult.entities?.mfg) && (
+                      <div className="medical-banner" role="alert">
+                        <AlertTriangle size={18} aria-hidden="true" />
+                        <span>Confirm with a pharmacist</span>
+                      </div>
+                    )}
+
+                    {ocrResult.unclear && (
+                      <div className="safety-footer-pill" role="alert" style={{ borderColor: 'var(--accent)' }}>
+                        <AlertTriangle size={18} color="#f5c518" style={{ flexShrink: 0 }} />
+                        <span>
+                          Low-confidence scan{ocrResult.ocr_confidence != null ? ` (${ocrResult.ocr_confidence}%)` : ''}. Hold closer in brighter light and say &quot;Try again&quot;.
+                        </span>
+                      </div>
+                    )}
+
+                    {activeHeadline && (
+                      <div className="label-field-card">
+                        <div className="label-field-title">
+                          <FileText size={13} aria-hidden="true" />
+                          <span>Name / Headline</span>
+                        </div>
+                        <div className="label-field-value">{activeHeadline}</div>
+                      </div>
+                    )}
+
+                    {ocrResult.entities?.dosage && (
+                      <div className="label-field-card">
+                        <div className="label-field-title">
+                          <Clock size={13} aria-hidden="true" />
+                          <span>Dosage</span>
+                        </div>
+                        <div className="label-field-value">{ocrResult.entities.dosage}</div>
+                      </div>
+                    )}
+
+                    {ocrResult.entities?.expiry && (
+                      <div className="label-field-card">
+                        <div className="label-field-title">
+                          <Calendar size={13} aria-hidden="true" />
+                          <span>Expiry</span>
+                        </div>
+                        <div className="label-field-value">{ocrResult.entities.expiry}</div>
+                      </div>
+                    )}
+
+                    {ocrResult.entities?.mfg && (
+                      <div className="label-field-card">
+                        <div className="label-field-title">
+                          <Calendar size={13} aria-hidden="true" />
+                          <span>Mfg Date</span>
+                        </div>
+                        <div className="label-field-value">{ocrResult.entities.mfg}</div>
+                      </div>
+                    )}
+
+                    {ocrResult.entities?.price && (
+                      <div className="label-field-card">
+                        <div className="label-field-title">
+                          <Banknote size={13} aria-hidden="true" />
+                          <span>Price</span>
+                        </div>
+                        <div className="label-field-value">{ocrResult.entities.price}</div>
+                      </div>
+                    )}
+
+                    {ocrResult.entities?.warning && (
+                      <div className="label-field-card" style={{ borderColor: '#dc2626' }}>
+                        <div className="label-field-title" style={{ color: '#fca5a5' }}>
+                          <AlertTriangle size={13} aria-hidden="true" />
+                          <span>Warning</span>
+                        </div>
+                        <div className="label-field-value">{ocrResult.entities.warning}</div>
+                      </div>
+                    )}
+
                     <button
                       type="button"
-                      className="icon-btn active"
-                      onClick={() => confirmPendingSign(pendingSign)}
-                      style={{ background: '#16a34a', borderColor: '#22c55e', color: '#fff', fontWeight: 700 }}
+                      className="btn-amber"
+                      onClick={() => void speakText(ocrResult.speech_summary, true)}
                     >
-                      <CheckCircle2 size={16} />
-                      <span>Confirm &amp; Speak</span>
+                      <Volume2 size={20} aria-hidden="true" />
+                      <span>Read aloud</span>
                     </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={discardPendingSign}
-                    >
-                      <Trash2 size={16} />
-                      <span>Discard</span>
-                    </button>
-                  </div>
-                </div>
-              )}
 
-              {/* Gesture Sequence Breadcrumbs */}
-              {gestureSequence.length > 0 && (
-                <div className="sentence-queue-bar">
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginRight: '0.25rem' }}>
-                    Confirmed Sequence:
+                    <div className="sahaay-live-box" aria-live="polite">
+                      <div className="speaking-label">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <Sparkles size={13} aria-hidden="true" />
+                          LIVE CAPTION
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                        Reading: {ocrResult.speech_summary}
+                      </p>
+                    </div>
+
+                    {ocrResult.full_text && (
+                      <details className="label-field-card" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                        <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+                          Raw scanned text{ocrResult.ocr_confidence != null ? ` (${ocrResult.ocr_confidence}%)` : ''}
+                        </summary>
+                        <p style={{ marginTop: '0.45rem', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                          {ocrResult.full_text}
+                        </p>
+                      </details>
+                    )}
+
+                    {/* Keep hidden video element mounted if live camera stays running */}
+                    <video
+                      ref={visionVideoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      style={{ display: 'none' }}
+                    />
+                  </div>
+                ) : (
+                  /* LIVE CAMERA SCENE / CURRENCY / PRE-SCAN LABEL VIEW (Screen 3) */
+                  <>
+                    <div className="camera-stage">
+                      {/* 3-Sector Spatial Indicator Bar */}
+                      {drishtiSubMode !== 'ocr' && (
+                        <div className="sector-bar" aria-label="Object spatial sectors">
+                          <div className={`sector-pill ${leftSectorActive ? 'active' : ''}`}>
+                            &larr; LEFT
+                          </div>
+                          <div className={`sector-pill ${aheadSectorActive ? 'active' : ''}`}>
+                            &uarr; AHEAD
+                          </div>
+                          <div className={`sector-pill ${rightSectorActive ? 'active' : ''}`}>
+                            &rarr; RIGHT
+                          </div>
+                        </div>
+                      )}
+
+                      {visionResult?.obstacle_alert && (
+                        <div
+                          role="alert"
+                          style={{
+                            position: 'absolute',
+                            top: '3rem',
+                            left: '50%',
+                            transform: 'translateX(-50%)',
+                            zIndex: 16,
+                            background: 'rgba(153, 27, 27, 0.94)',
+                            color: '#ffffff',
+                            padding: '0.3rem 0.85rem',
+                            borderRadius: '9999px',
+                            fontSize: '0.75rem',
+                            fontWeight: 800,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          Close object cue — use white cane
+                        </div>
+                      )}
+
+                      <video
+                        ref={visionVideoRef}
+                        className="camera-video"
+                        autoPlay
+                        playsInline
+                        muted
+                        style={{ display: isVisionCameraActive ? 'block' : 'none' }}
+                      />
+                      <canvas ref={visionCanvasRef} className="bbox-overlay" />
+
+                      {!isVisionCameraActive && (
+                        <div style={{ textAlign: 'center', padding: '1.5rem 1.25rem', zIndex: 10 }}>
+                          {drishtiSubMode === 'ocr' ? (
+                            <Pill size={40} color="var(--accent)" style={{ marginBottom: '0.6rem' }} />
+                          ) : (
+                            <Camera size={40} color="var(--accent)" style={{ marginBottom: '0.6rem' }} />
+                          )}
+                          <p style={{ fontWeight: 700, fontSize: '0.98rem', color: '#ffffff' }}>
+                            {drishtiSubMode === 'ocr'
+                              ? 'Point camera at a medicine or household label'
+                              : 'Drishti camera is paused'}
+                          </p>
+                          <div style={{ display: 'flex', gap: '0.55rem', justifyContent: 'center', marginTop: '0.85rem', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="pill-btn active"
+                              onClick={() => void startVisionCamera()}
+                            >
+                              <Camera size={15} />
+                              <span>Start Camera</span>
+                            </button>
+                            <label className="pill-btn" style={{ cursor: 'pointer' }}>
+                              <Smartphone size={15} />
+                              <span>Snap Photo</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={handleVisionPhoto}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Floating Narration Overlay */}
+                      <div className="camera-narration-pill" role="status" aria-live="polite">
+                        <Sparkles size={16} color="#f5c518" style={{ flexShrink: 0 }} aria-hidden="true" />
+                        <span style={{ flex: 1 }}>
+                          {isAnalyzingVision
+                            ? 'Analyzing view...'
+                            : drishtiSubMode === 'ocr'
+                              ? 'Hold label steady and tap Describe now or Snap Photo'
+                              : visionResult?.narration || 'Tap Describe now or ask what is in front of you'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {visionResult?.vlm_error && (
+                      <div style={{ fontSize: '0.78rem', color: '#fca5a5', padding: '0 0.25rem' }}>
+                        Cloud fallback ({visionResult.vision_engine || 'local'}): {visionResult.vlm_error}
+                      </div>
+                    )}
+
+                    {/* 3-Button Drishti Control Row */}
+                    <div className="drishti-actions-grid">
+                      <button
+                        type="button"
+                        className="drishti-tile-btn"
+                        disabled={isAnalyzingVision}
+                        onClick={() => {
+                          if (!isVisionCameraActive) {
+                            pendingVisionActionRef.current = drishtiSubMode === 'ocr' ? 'ocr' : drishtiSubMode === 'currency' ? 'currency' : 'scene';
+                            void startVisionCamera();
+                          } else if (drishtiSubMode === 'ocr' && visionVideoRef.current) {
+                            const frameUrl = captureVideoFrameDataUrl(visionVideoRef.current, 0.92);
+                            if (frameUrl) void runDocumentOCR(frameUrl);
+                          } else {
+                            void captureAndAnalyzeVision(true);
+                          }
+                        }}
+                      >
+                        <Eye size={19} color="var(--accent)" aria-hidden="true" />
+                        <span>{isAnalyzingVision ? 'Reading...' : drishtiSubMode === 'ocr' ? 'Read label' : 'Describe now'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="drishti-tile-btn"
+                        onClick={() => void speakText(lastGuidanceRef.current || voiceAnnouncement)}
+                      >
+                        <RotateCcw size={19} color="var(--accent)" aria-hidden="true" />
+                        <span>Repeat</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="drishti-tile-btn"
+                        onClick={() => {
+                          stopAllSpeech();
+                          if (isVisionCameraActive) stopVisionCamera();
+                        }}
+                      >
+                        <Square size={18} color="var(--accent)" aria-hidden="true" />
+                        <span>Stop</span>
+                      </button>
+                    </div>
+
+                    {/* Utility Strip for Photo Upload / Flip / Auto-Speak / Typed Q&A */}
+                    <div className="utility-row">
+                      {isVisionCameraActive && (
+                        <button type="button" className="utility-chip" onClick={flipVisionCamera}>
+                          <SwitchCamera size={14} />
+                          <span>Flip ({visionFacingMode === 'environment' ? 'Back' : 'Front'})</span>
+                        </button>
+                      )}
+
+                      {isVisionCameraActive && drishtiSubMode !== 'ocr' && (
+                        <button
+                          type="button"
+                          className={`utility-chip ${autoVisionSpeak ? 'active' : ''}`}
+                          onClick={() => {
+                            const next = !autoVisionSpeak;
+                            setAutoVisionSpeak(next);
+                            void speakText(next ? 'Auto narration enabled.' : 'Auto narration paused.');
+                          }}
+                        >
+                          <Volume2 size={14} />
+                          <span>Auto: {autoVisionSpeak ? 'ON' : 'OFF'}</span>
+                        </button>
+                      )}
+
+                      <label className="utility-chip" style={{ cursor: 'pointer' }}>
+                        <Upload size={14} />
+                        <span>Upload</span>
+                        <input type="file" accept="image/*" onChange={handleVisionPhoto} style={{ display: 'none' }} />
+                      </label>
+
+                      {drishtiSubMode === 'vision' && (
+                        <button
+                          type="button"
+                          className={`utility-chip ${showQuestionBox ? 'active' : ''}`}
+                          onClick={() => setShowQuestionBox(prev => !prev)}
+                        >
+                          <span>Type Question</span>
+                        </button>
+                      )}
+
+                      {isAnalyzingVision && (
+                        <button type="button" className="utility-chip" onClick={retryLastVisionOp}>
+                          <Play size={14} />
+                          <span>Retry</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {showQuestionBox && drishtiSubMode === 'vision' && (
+                      <div style={{ display: 'flex', gap: '0.45rem' }}>
+                        <input
+                          type="text"
+                          value={visionQuestion}
+                          onChange={(e) => setVisionQuestion(e.target.value)}
+                          placeholder="Ask about scene (e.g. 'Is there a door?')"
+                          aria-label="Ask a question about what the camera sees"
+                          style={{
+                            flex: 1,
+                            padding: '0.6rem 0.85rem',
+                            borderRadius: '10px',
+                            border: '1px solid var(--border-strong)',
+                            background: 'var(--bg-card)',
+                            color: 'var(--text-primary)',
+                            fontSize: '0.88rem',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="pill-btn active"
+                          onClick={() => void captureAndAnalyzeVision(true, visionQuestion)}
+                        >
+                          Ask
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Bottom Mic for Spoken Question */}
+                    <div className="mic-hero-wrap">
+                      <div className="mic-ring-outer">
+                        <button
+                          type="button"
+                          className={`mic-circle-btn compact ${isListening ? 'listening' : ''}`}
+                          onClick={toggleListening}
+                          disabled={isTranscribing}
+                          aria-label="Ask a question by voice"
+                        >
+                          {isListening ? <MicOff size={26} /> : <Mic size={26} />}
+                        </button>
+                      </div>
+                      <span className="mic-label" style={{ fontSize: '0.85rem' }}>
+                        {isTranscribing ? 'Transcribing...' : isListening ? 'Listening... Tap to ask' : 'Ask a question'}
+                      </span>
+                    </div>
+
+                    <div className="safety-footer-pill" role="note" style={{ fontSize: '0.78rem' }}>
+                      <AlertTriangle size={16} color="#f5c518" style={{ flexShrink: 0 }} />
+                      <span>
+                        Assistance tool only — never replaces a white cane. Engine: {offlineMode ? 'Offline YOLOv8n' : visionResult?.vision_engine || (vlmProvider || 'YOLOv8n local')}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* SAMVAAD GESTURE TAB (Screen 4) */}
+            {activeTab === 'samvaad' && (
+              <section style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }} aria-label="Samvaad 8-Gesture Demo">
+                <div className="samvaad-top-row">
+                  <span className="pill-btn" style={{ cursor: 'default' }}>
+                    <HandMetal size={15} color="var(--accent)" aria-hidden="true" />
+                    <span>Demo, 8 gestures</span>
                   </span>
-                  {gestureSequence.map((g, idx) => (
-                    <React.Fragment key={idx}>
-                      <span className="sign-chip">{g}</span>
-                      {idx < gestureSequence.length - 1 && <span style={{ color: '#ec4899' }}>➔</span>}
-                    </React.Fragment>
-                  ))}
-                  <button 
-                    className="icon-btn" 
+
+                  <button
+                    type="button"
+                    className="pill-btn"
                     onClick={() => {
                       gestureSequenceRef.current = [];
                       setGestureSequence([]);
                       setComposedSentence(null);
                       setPendingSign(null);
-                      speakText("Gesture sequence reset.");
+                      setSignResult(null);
+                      void speakText('Gesture sequence reset.');
                     }}
-                    style={{ marginLeft: 'auto', padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
-                    title="Clear Sequence"
                   >
-                    <Trash2 size={12} />
+                    <RotateCcw size={14} aria-hidden="true" />
                     <span>Reset</span>
                   </button>
                 </div>
-              )}
 
-              {/* Continuous Assembled Sentence Banner */}
-              <div style={{ padding: '1.75rem', textAlign: 'center', background: 'rgba(236, 72, 153, 0.05)', borderBottom: '1px solid var(--border-color)' }}>
-                <span style={{ fontSize: '0.85rem', color: '#f472b6', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
-                  {signResult && !signResult.recognized ? 'Unrecognized / Low-Confidence Pose' : 'Confirmed Gesture Output'}
-                </span>
-                <h3 style={{ fontSize: '2.25rem', fontWeight: 800, marginTop: '0.35rem', color: '#fff' }}>
-                  {signResult && !signResult.recognized
-                    ? signResult.phrase_hi
-                    : (composedSentence?.hi || signResult?.phrase_hi || "कोई हाथ का इशारा दिखाएँ")}
-                </h3>
-                <p style={{ fontSize: '1.25rem', color: signResult && !signResult.recognized ? '#fbbf24' : 'var(--accent-cyan)', marginTop: '0.25rem', fontWeight: 600 }}>
-                  &quot;{signResult && !signResult.recognized
-                    ? (signResult.message || signResult.phrase_en)
-                    : (composedSentence?.en || signResult?.phrase_en || "Show a hand gesture or tap a sample below")}&quot;
-                </p>
-                {signResult && (
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                    Label: {signResult.gesture} • Heuristic score: {Math.round(signResult.confidence * 100)}% ({signResult.score_type || 'heuristic'})
+                {signCameraError && (
+                  <div className="medical-banner" role="alert" style={{ justifyContent: 'flex-start', textAlign: 'left' }}>
+                    <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+                    <span>{signCameraError}</span>
                   </div>
                 )}
 
-                <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center', gap: '0.75rem' }}>
-                  <button 
-                    className="icon-btn"
-                    onClick={() => speakText(composedSentence?.en || signResult?.phrase_en || "Show a hand gesture", true)}
+                {/* Samvaad Hand Camera Viewport */}
+                <div className="camera-stage">
+                  <div className="camera-active-chip">
+                    <span className="camera-dot" style={{ background: isSignCameraActive ? 'var(--accent)' : '#71717a' }} />
+                    <span>{isSignCameraActive ? 'Camera Active' : 'Camera Off'}</span>
+                  </div>
+
+                  <video
+                    ref={signVideoRef}
+                    className="camera-video"
+                    autoPlay
+                    playsInline
+                    muted
+                    style={{ display: isSignCameraActive ? 'block' : 'none' }}
+                  />
+                  <canvas ref={signCanvasRef} className="bbox-overlay" />
+
+                  {!isSignCameraActive && (
+                    <div style={{ textAlign: 'center', padding: '1.5rem 1.25rem', zIndex: 10 }}>
+                      <HandMetal size={38} color="var(--accent)" style={{ marginBottom: '0.5rem' }} />
+                      <p style={{ fontWeight: 700, fontSize: '0.96rem', color: '#ffffff' }}>
+                        8-pose gesture prototype (not full ISL)
+                      </p>
+                      <button
+                        type="button"
+                        className="pill-btn active"
+                        style={{ marginTop: '0.75rem' }}
+                        onClick={() => void startSignCamera()}
+                      >
+                        <Camera size={15} />
+                        <span>Start Hand Camera</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {displayedSign && (
+                    <div className="samvaad-word-overlay" aria-live="polite">
+                      <div className="samvaad-word-en">
+                        {GESTURE_DISPLAY[displayedSign.gesture]?.en.split(' / ')[0] || displayedSign.gesture}
+                      </div>
+                      <div className="samvaad-word-hi">
+                        {GESTURE_DISPLAY[displayedSign.gesture]?.hi || displayedSign.phrase_hi}
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="camera-fab-amber"
+                    onClick={() => {
+                      if (!isSignCameraActive) {
+                        void startSignCamera();
+                      } else {
+                        void captureAndAnalyzeSign(false);
+                      }
+                    }}
+                    disabled={isAnalyzingSign}
+                    aria-label={isSignCameraActive ? 'Detect gesture from camera' : 'Start hand camera'}
+                    title={isSignCameraActive ? 'Capture & detect hand gesture' : 'Start hand camera'}
                   >
-                    <Volume2 size={18} />
-                    <span>Pronounce English</span>
-                  </button>
-                  <button 
-                    className="icon-btn"
-                    onClick={() => speakText(composedSentence?.hi || signResult?.phrase_hi || "कोई हाथ का इशारा दिखाएँ", true)}
-                  >
-                    <Volume2 size={18} />
-                    <span>Pronounce Hindi</span>
+                    <Camera size={20} />
                   </button>
                 </div>
-              </div>
 
-              {/* Camera Actions for Samvaad */}
-              <div className="studio-controls">
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                {/* Confirmation Prompt When Live Detection Needs Review */}
+                {pendingSign && (
+                  <div className="surface-card" style={{ borderColor: 'var(--accent)' }} role="region" aria-label="Confirm detected gesture">
+                    <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase' }}>
+                      Confirm Detected Gesture
+                    </div>
+                    <div style={{ fontSize: '1.02rem', fontWeight: 800, margin: '0.2rem 0 0.55rem' }}>
+                      {pendingSign.gesture} — {pendingSign.phrase_en} ({pendingSign.phrase_hi})
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        className="btn-amber"
+                        style={{ padding: '0.6rem 0.9rem', fontSize: '0.88rem' }}
+                        onClick={() => confirmPendingSign(pendingSign)}
+                      >
+                        <CheckCircle2 size={16} />
+                        <span>Confirm &amp; Speak</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dark"
+                        style={{ padding: '0.6rem 0.9rem', fontSize: '0.88rem' }}
+                        onClick={discardPendingSign}
+                      >
+                        <Trash2 size={16} />
+                        <span>Discard</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Recent Gestures Chip Strip */}
+                <div>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '0.45rem' }}>
+                    Recent Gestures
+                  </div>
+                  <div className="recent-chips-row">
+                    {gestureSequence.length > 0 ? (
+                      gestureSequence.map((g, idx) => {
+                        const isLatest = idx === gestureSequence.length - 1;
+                        return (
+                          <button
+                            key={`${g}-${idx}`}
+                            type="button"
+                            className={`recent-chip ${isLatest ? 'active' : ''}`}
+                            onClick={() => void speakText(`${GESTURE_DISPLAY[g]?.en || g}. ${GESTURE_DISPLAY[g]?.hi || ''}`)}
+                          >
+                            {isLatest && <Check size={14} aria-hidden="true" />}
+                            <span>{GESTURE_DISPLAY[g]?.short || g}</span>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                        No confirmed gestures yet — show a pose or test a sample below.
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Primary Amber Speak CTA */}
+                <button
+                  type="button"
+                  className="btn-amber"
+                  onClick={() => {
+                    const phrase = composedSentence
+                      ? (isHindiOrMarathi ? composedSentence.hi : composedSentence.en)
+                      : signResult?.recognized
+                        ? (isHindiOrMarathi ? signResult.phrase_hi : signResult.phrase_en)
+                        : 'Show a hand gesture or test a sample pose below.';
+                    void speakText(phrase, true);
+                  }}
+                >
+                  <Volume2 size={20} aria-hidden="true" />
+                  <span>Speak Gesture</span>
+                </button>
+
+                {/* Status Box */}
+                <div className="surface-card" role="status" aria-live="polite" style={{ fontSize: '0.9rem' }}>
+                  {signResult ? (
+                    signResult.recognized ? (
+                      <span>
+                        Detected gesture: <strong>{signResult.phrase_en}</strong> ({signResult.phrase_hi}) • Heuristic match {Math.round(signResult.confidence * 100)}%.
+                      </span>
+                    ) : (
+                      <span style={{ color: '#fbbf24' }}>
+                        {signResult.message || `${signResult.gesture}: Hold one of the 8 sample poses clearly in frame.`}
+                      </span>
+                    )
+                  ) : (
+                    <span style={{ color: 'var(--text-secondary)' }}>
+                      Tap camera to detect a pose, or open 8-pose tester below.
+                    </span>
+                  )}
+                </div>
+
+                {/* Secondary Controls: Auto-Read, Flip, Snap, Upload, 8-Pose Simulator */}
+                <div className="utility-row">
                   {isSignCameraActive && (
                     <>
-                      <button 
-                        className="primary-voice-btn" 
-                        onClick={() => void captureAndAnalyzeSign(false)}
-                        disabled={isAnalyzingSign}
-                        style={{ padding: '0.6rem 1.25rem', fontSize: '0.95rem' }}
-                      >
-                        <Play size={16} />
-                        <span>{isAnalyzingSign ? "Reading Hand..." : "Detect Gesture"}</span>
-                      </button>
-
-                      <button 
-                        className={`icon-btn ${autoSignTrack ? 'active' : ''}`}
+                      <button
+                        type="button"
+                        className={`utility-chip ${autoSignTrack ? 'active' : ''}`}
                         onClick={toggleAutoSignTracking}
-                        style={{ padding: '0.6rem 1.25rem' }}
                       >
-                        <RotateCcw size={16} className={autoSignTrack ? 'spin' : ''} />
-                        <span>{autoSignTrack ? "Stop Continuous Read" : "Live Auto-Read"}</span>
+                        <RotateCcw size={14} />
+                        <span>{autoSignTrack ? 'Stop Auto' : 'Auto-Read'}</span>
+                      </button>
+                      <button type="button" className="utility-chip" onClick={flipSignCamera}>
+                        <SwitchCamera size={14} />
+                        <span>Flip ({signFacingMode === 'user' ? 'Front' : 'Back'})</span>
+                      </button>
+                      <button type="button" className="utility-chip" onClick={() => stopSignCamera()}>
+                        <CameraOff size={14} />
+                        <span>Stop Cam</span>
                       </button>
                     </>
                   )}
 
-                  {/* Native Mobile Camera Snap Button */}
-                  <label className="primary-voice-btn" style={{ cursor: 'pointer', background: 'linear-gradient(135deg, #db2777, #ec4899)', padding: '0.6rem 1.25rem', fontSize: '0.95rem' }}>
-                    <Smartphone size={18} />
-                    <span>Snap Hand Photo with Phone</span>
-                    <input 
-                      type="file" 
-                      accept="image/*" 
-                      capture="user" 
-                      onChange={handleSignPhoto} 
-                      style={{ display: 'none' }} 
-                    />
+                  <label className="utility-chip" style={{ cursor: 'pointer' }}>
+                    <Smartphone size={14} />
+                    <span>Snap Hand</span>
+                    <input type="file" accept="image/*" capture="user" onChange={handleSignPhoto} style={{ display: 'none' }} />
                   </label>
 
-                  <label className="icon-btn" style={{ cursor: 'pointer' }}>
-                    <Upload size={16} />
-                    <span>Upload Hand Photo</span>
+                  <label className="utility-chip" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} />
+                    <span>Upload</span>
                     <input type="file" accept="image/*" onChange={handleSignPhoto} style={{ display: 'none' }} />
                   </label>
-                </div>
-              </div>
 
-              {/* Quick Test Simulator */}
-              <div style={{ padding: '1.25rem 1.5rem 0.5rem', fontWeight: 600, fontSize: '0.95rem' }}>
-                Test 8 Sample Landmark Poses + Unsupported Pose Check (via <code>/api/sign/predict</code>):
-              </div>
-              <div className="vocab-cards-grid">
-                {[
-                  { key: 'NAMASTE', hi: 'नमस्ते (4 fingers)', en: 'Namaste / Hello' },
-                  { key: 'HELP', hi: 'मदद (L-sign)', en: 'I Need Help' },
-                  { key: 'WATER', hi: 'पानी (W-sign)', en: 'Water Please' },
-                  { key: 'THANK_YOU', hi: 'धन्यवाद (V-sign)', en: 'Thank You' },
-                  { key: 'YES', hi: 'हाँ (Fist)', en: 'Yes / Agreed' },
-                  { key: 'NO', hi: 'नहीं (Index)', en: 'No / Disagree' },
-                  { key: 'GOOD', hi: 'बहुत अच्छा (Thumb)', en: 'Good / Super' },
-                  { key: 'STOP', hi: 'रुकिए (5 fingers)', en: 'Stop / Wait' },
-                  { key: 'UNSUPPORTED', hi: 'अज्ञात टेस्ट (Pinky)', en: 'Test Unsupported Pose' },
-                ].map(item => (
-                  <div 
-                    key={item.key} 
-                    className={`vocab-item-card ${selectedSimGesture === item.key ? 'active' : ''}`}
-                    onClick={() => testSimGesture(item.key)}
-                    role="button"
-                    tabIndex={0}
+                  <button
+                    type="button"
+                    className={`utility-chip ${showAllPoses ? 'active' : ''}`}
+                    onClick={() => setShowAllPoses(prev => !prev)}
                   >
-                    <div className="vocab-hi">{item.hi}</div>
-                    <div className="vocab-en">{item.en}</div>
+                    <SlidersHorizontal size={14} />
+                    <span>Test 8 Poses</span>
+                  </button>
+                </div>
+
+                {showAllPoses && (
+                  <div className="pose-grid" aria-label="Sample landmark gesture tests">
+                    {[
+                      { key: 'NAMASTE', title: 'Hello / नमस्ते' },
+                      { key: 'HELP', title: 'Help / मदद' },
+                      { key: 'WATER', title: 'Water / पानी' },
+                      { key: 'THANK_YOU', title: 'Thanks / धन्यवाद' },
+                      { key: 'YES', title: 'Yes / हाँ' },
+                      { key: 'NO', title: 'No / नहीं' },
+                      { key: 'GOOD', title: 'Good / अच्छा' },
+                      { key: 'STOP', title: 'Stop / रुकिए' },
+                      { key: 'UNSUPPORTED', title: 'Unknown Test' },
+                    ].map(item => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={`pose-btn ${selectedSimGesture === item.key ? 'active' : ''}`}
+                        onClick={() => void testSimGesture(item.key)}
+                      >
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{item.key}</div>
+                        <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>{item.title}</div>
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          </section>
+                )}
+              </section>
+            )}
+          </>
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="app-footer" role="contentinfo">
-        <p>SAHAAY AI — FastAPI, PyTorch, YOLOv8n, OpenCV, Faster-Whisper / Sarvam AI, Tesseract.js, React & TypeScript</p>
-        <p style={{ marginTop: '0.25rem' }}>
-          Assistance prototype only — not a substitute for mobility aids or professional interpreters{' '}
-          <button
-            type="button"
-            onClick={() => {
-              setShowConsentModal(true);
-              speakConsentPrompt();
-            }}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#93c5fd',
-              textDecoration: 'underline',
-              cursor: 'pointer',
-              font: 'inherit',
-              marginLeft: '0.5rem',
-            }}
-          >
-            Safety &amp; Consent Notice
-          </button>
-          {hasConsented && (
-            <button
-              type="button"
-              onClick={withdrawConsent}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#fca5a5',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                font: 'inherit',
-                marginLeft: '0.75rem',
-              }}
-            >
-              Withdraw Consent
-            </button>
-          )}
-        </p>
-      </footer>
+      {/* Bottom Persistent Navigation Bar */}
+      <nav className="bottom-nav" aria-label="Primary Navigation">
+        <button
+          type="button"
+          className={`bottom-nav-btn ${activeTab === 'overview' ? 'active' : ''}`}
+          onClick={() => switchTab('overview')}
+        >
+          <Home size={20} aria-hidden="true" />
+          <span>Home</span>
+        </button>
+
+        <button
+          type="button"
+          className={`bottom-nav-btn ${activeTab === 'drishti' ? 'active' : ''}`}
+          onClick={() => {
+            switchTab('drishti');
+            void speakText('Navigated to Drishti Visual Assistant.');
+          }}
+        >
+          <Eye size={20} aria-hidden="true" />
+          <span>Drishti</span>
+        </button>
+
+        <button
+          type="button"
+          className={`bottom-nav-btn ${activeTab === 'samvaad' ? 'active' : ''}`}
+          onClick={() => {
+            switchTab('samvaad');
+            void speakText('Navigated to Samvaad 8-gesture speech demo.');
+          }}
+        >
+          <HandMetal size={20} aria-hidden="true" />
+          <span>Samvaad</span>
+        </button>
+      </nav>
+
+      {/* Safety, Consent & Accessibility Settings Drawer */}
+      <SettingsSheet
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        health={health}
+        healthStatus={healthStatus}
+        latency={latency}
+        offlineMode={offlineMode}
+        onToggleOfflineMode={() => {
+          const next = !offlineMode;
+          setOfflineMode(next);
+          offlineModeRef.current = next;
+          if (next) setMicEngine('whisper');
+          try {
+            localStorage.setItem(CONSENT_STORAGE_KEY, next ? 'offline' : 'accepted');
+          } catch {
+            // Ignore storage errors
+          }
+          void speakText(next ? 'Offline local mode enabled.' : 'Standard cloud-if-configured mode enabled.');
+        }}
+        vlmProvider={vlmProvider}
+        sarvamAvailable={sarvamAvailable}
+        sonarBeepEnabled={sonarBeepEnabled}
+        onToggleSonar={() => {
+          const next = !sonarBeepEnabled;
+          setSonarBeepEnabled(next);
+          void speakText(next ? 'Sonar proximity beeps enabled.' : 'Sonar beeps muted.');
+        }}
+        largeFont={largeFont}
+        onToggleLargeFont={() => {
+          const next = !largeFont;
+          setLargeFont(next);
+          void speakText(next ? 'Large accessible text enabled.' : 'Standard text size enabled.');
+        }}
+        micEngine={micEngine}
+        onCycleMicEngine={() => {
+          const order: Array<'auto' | 'whisper' | 'browser'> = ['auto', 'whisper', 'browser'];
+          const next = order[(order.indexOf(micEngine) + 1) % order.length];
+          setMicEngine(next);
+          void speakText(`Switched voice engine to ${next}.`);
+        }}
+        requireSignConfirm={requireSignConfirm}
+        onToggleSignConfirm={() => {
+          const next = !requireSignConfirm;
+          setRequireSignConfirm(next);
+          void speakText(next ? 'Confirmation before speaking turned on.' : 'Confirmation before speaking turned off.');
+        }}
+        onRefreshHealth={checkHealth}
+        onOpenConsent={() => {
+          setShowConsentModal(true);
+          speakConsentPrompt();
+        }}
+        onWithdrawConsent={withdrawConsent}
+        hasConsented={hasConsented}
+      />
     </div>
   );
 }
