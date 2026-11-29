@@ -21,6 +21,7 @@ class Base64ImageRequest(BaseModel):
     mode: VisionMode = "scene"
     question: str | None = Field(default=None, max_length=500)
     language: Language = "en"
+    offline_mode: bool = False
 
 
 class OCRTextRequest(BaseModel):
@@ -28,11 +29,22 @@ class OCRTextRequest(BaseModel):
     confidence: float | None = Field(default=None, ge=0, le=100)
 
 
-async def _analyze(image_bytes: bytes, mode: str, question: str | None, language: str) -> dict:
+async def _analyze(
+    image_bytes: bytes,
+    mode: str,
+    question: str | None,
+    language: str,
+    offline_mode: bool = False,
+) -> dict:
     """Run CPU/network-bound analysis off the event loop so one slow request cannot freeze the server."""
     try:
         return await run_in_threadpool(
-            vision_service.analyze_frame, image_bytes, mode=mode, question=question, language=language
+            vision_service.analyze_frame,
+            image_bytes,
+            mode=mode,
+            question=question,
+            language=language,
+            offline_mode=offline_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid or unsupported image.") from exc
@@ -53,17 +65,24 @@ async def detect_from_upload(
     mode: VisionMode = Form("scene"),
     question: str | None = Form(None, max_length=500),
     language: Language = Form("en"),
+    offline_mode: bool = Form(False),
 ):
     """Analyze an uploaded camera image for scene description, objects, or experimental currency."""
     contents = await read_limited(file, settings.max_image_bytes)
-    return await _analyze(contents, mode, question, language)
+    return await _analyze(contents, mode, question, language, offline_mode=offline_mode)
 
 
 @router.post("/detect-base64")
 async def detect_from_base64(payload: Base64ImageRequest):
     """Analyze a base64 encoded video frame from the web client."""
     raw_bytes = decode_base64_image(payload.image_base64, settings.max_image_bytes)
-    return await _analyze(raw_bytes, payload.mode, payload.question, payload.language)
+    return await _analyze(
+        raw_bytes,
+        payload.mode,
+        payload.question,
+        payload.language,
+        offline_mode=payload.offline_mode,
+    )
 
 
 @router.post("/analyze-ocr-text")
