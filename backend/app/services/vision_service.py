@@ -218,6 +218,7 @@ class VisionService:
         mode: str = "scene",
         question: str | None = None,
         language: str = "en",
+        offline_mode: bool = False,
     ) -> dict[str, Any]:
         """
         Analyze a camera frame using VLM (Gemini/Claude when API key configured) + YOLOv8n boxes,
@@ -298,7 +299,7 @@ class VisionService:
                 logger.exception("YOLO inference error")
 
         # 3. Try Vision-Language Model (full scene, signboard & question answering) if API key present
-        vlm_res = self._describe_with_vlm(frame, question=question, language=language, mode=mode)
+        vlm_res = None if offline_mode else self._describe_with_vlm(frame, question=question, language=language, mode=mode)
         vlm_error = None
         narration_filtered: list[str] = []
         if vlm_res and vlm_res.get("text"):
