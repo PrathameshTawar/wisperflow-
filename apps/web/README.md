@@ -11,7 +11,9 @@ npm run build      # tsc --strict + production bundle
 
 Source layout:
 
-- `src/App.tsx` — UI and orchestration (camera loop, voice commands, panels)
+- `src/App.tsx` — orchestration (camera loop, voice commands, OCR & speech integration)
+- `src/components/` — `ConsentView`, `HomeView`, `DrishtiView`, `SamvaadView`, `ErrorView`, `SettingsSheet`
+- `src/i18n.ts` — English, Hindi, and Marathi UI labels
 - `src/types.ts` — API response types
 - `src/constants.ts` — supported languages and spoken consent notices
 
