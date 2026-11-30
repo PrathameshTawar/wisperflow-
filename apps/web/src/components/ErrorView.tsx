@@ -1,6 +1,8 @@
 import { Mic, MicOff, X } from 'lucide-react';
+import type { UiStrings } from '../i18n';
 
 interface ErrorViewProps {
+  strings: UiStrings;
   message: string;
   isTranscribing: boolean;
   onRetryMic: () => void;
@@ -8,6 +10,7 @@ interface ErrorViewProps {
 }
 
 export function ErrorView({
+  strings,
   message,
   isTranscribing,
   onRetryMic,
@@ -30,7 +33,7 @@ export function ErrorView({
         disabled={isTranscribing}
       >
         <Mic size={19} aria-hidden="true" />
-        <span>Tap to Retry Mic</span>
+        <span>{strings.tapToRetryMic}</span>
       </button>
 
       <div className="surface-card" style={{ width: '100%', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
@@ -39,7 +42,7 @@ export function ErrorView({
 
       <button type="button" className="utility-chip" onClick={onDismiss}>
         <X size={14} />
-        <span>Dismiss and go back</span>
+        <span>{strings.dismiss}</span>
       </button>
     </div>
   );
