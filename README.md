@@ -42,14 +42,14 @@ Measured locally on this Windows workstation (`Python 3.12.10`, CPU mode):
 
 | Component | Measured Result | Notes |
 | :--- | :--- | :--- |
-| **Backend Test Suite (`pytest -v --cov=app`)** | **52 / 52 passed** (`20.67s`, **83%** cov) | API routes, header auth & no key leak on provider errors, enforced `core/safety.py` (`en`/`hi`/`mr`), HTTP `413` & `422` validation, audio length cap, fake Whisper & mocked Sarvam STT, 8 Samvaad poses + `UNKNOWN` rejection, OCR uncertainty & pharmacist disclaimer, CORS restriction |
+| **Backend Test Suite (`pytest -v --cov=app`)** | **56 / 56 passed** (`26.44s`, **84%** cov) | API routes, header auth & no key leak on Gemini/Anthropic errors, enforced `core/safety.py` (`en`/`hi`/`mr`), `offline_mode`, VLM OCR, HTTP `413` & `422` validation, audio cap, fake Whisper & mocked Sarvam STT, 8 Samvaad poses + `UNKNOWN` rejection, OCR uncertainty & pharmacist disclaimer, CORS restriction (`3000` + `5173`) |
 | **Backend Lint & Types (`ruff` + `mypy`)** | **0 errors** (`16` source files) | `ruff check .` & `mypy app` |
-| **Frontend Lint (`npm run lint`)** | **0 warnings, 0 errors** (`1.5s`) | `oxlint` across 5 files / 116 rules |
-| **Frontend Build (`npm run build`)** | **0 errors** (`1.51s`) | Strict TypeScript (`tsc -b` with `"strict": true`) + Vite bundle (2,153 modules) |
-| **YOLOv8n Local Inference Latency (`640×480`)** | **47.5 ms median** (`47.9 ms` p95) | Synthetic speed benchmark (`ml/evaluation/benchmark.py`) on CPU; covers 80 COCO classes |
-| **OpenCV Gesture Contour Pipeline (`640×480`)** | **6.3 ms median** | Synthetic speed check (`ml/evaluation/benchmark.py`); rejects smooth skin oval as `NO_HAND` |
-| **OCR Entity & Uncertainty Parser** | **1.56 ms** | Clear medicine text parsed; low-confidence (`28%`) text flagged `unclear=True` |
-| **Speech Pipeline (`faster-whisper-base`, 2s silent WAV)** | **19.1 ms median** | Local CPU execution benchmark (`ml/evaluation/benchmark.py`); does not measure word error rate |
+| **Frontend Lint (`npm run lint`)** | **0 warnings, 0 errors** (`640ms`) | `oxlint` across 12 files / 116 rules |
+| **Frontend Build (`npm run build`)** | **0 errors** (`1.34s`) | Strict TypeScript (`tsc -b` with `"strict": true`) + Vite bundle (2,160 modules) |
+| **YOLOv8n Local Inference Latency (`640×480`)** | **72.6 ms median** (`78.0 ms` p95) | Synthetic speed benchmark (`ml/evaluation/benchmark.py`, `offline_mode=True`) on CPU; covers 80 COCO classes |
+| **OpenCV Gesture Contour Pipeline (`640×480`)** | **10.3 ms median** | Synthetic speed check (`ml/evaluation/benchmark.py`); rejects smooth skin oval as `NO_HAND` |
+| **OCR Entity & Uncertainty Parser** | **2.18 ms** | Clear medicine text parsed; low-confidence (`28%`) text flagged `unclear=True` |
+| **Speech Pipeline (`faster-whisper-base`, 2s silent WAV)** | **28.3 ms median** | Local CPU execution benchmark (`ml/evaluation/benchmark.py`); does not measure word error rate |
 
 *Pending Field & User Evaluation (Not Yet Measured):* Real-camera 10-scene accuracy ([`ml/evaluation/scene_eval_log.csv`](ml/evaluation/scene_eval_log.csv)), head-to-head Indian label checks ([`ml/evaluation/head_to_head_eval.csv`](ml/evaluation/head_to_head_eval.csv)), live spoken-command recognition across Hindi/Marathi/English, repeated real-hand Samvaad trials across lighting/backgrounds, and usability feedback from 3–5 participants (including people with visual or hearing impairments) remain next steps requiring live hardware and human testers.
 
@@ -82,6 +82,18 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the request flow and design decisio
 - **3-Minute Demo Video:** *[Add recording link after completing 10-scene + medicine + user tests]*
 - **Screenshots:** *[Add Drishti live narration and spoken-question screenshots here]*
 - **Wispr Flow Workflow:** *[Add genuine note on how Wispr Flow was used during prompt dictation and testing, with screenshots]*
+
+## Run with Docker (One Command, Port 3000)
+
+Works without any `.env` file or secret keys (defaults to local `YOLOv8n` + OpenCV + Whisper fallback; copy `.env.example` to `.env` only if you want optional Gemini/Anthropic/Sarvam cloud keys):
+
+```bash
+git clone https://github.com/PrathameshTawar/wisperflow-.git
+cd wisperflow-
+docker compose up --build
+```
+
+Open **[http://localhost:3000](http://localhost:3000)** (the backend API runs internally with `/api` proxied through port `3000` and is also exposed on `:8000`).
 
 ## Run Locally (macOS, Linux & Windows)
 
