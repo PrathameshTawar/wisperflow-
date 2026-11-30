@@ -67,3 +67,16 @@ jobs:
 
       - name: Run TypeScript check and Vite production build
         run: npm run build
+
+  docker:
+    name: Docker Compose Config & Web Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml without .env
+        run: docker compose config --quiet
+
+      - name: Build web production container
+        run: docker compose build web
