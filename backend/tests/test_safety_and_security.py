@@ -29,13 +29,15 @@ def gemini_enabled(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
 
+_REAL_HTTPX_CLIENT = httpx.Client
+
+
 def _mock_gemini(monkeypatch, handler):
     """Route the service's httpx.Client through a mock transport (no network)."""
-    real_client = httpx.Client
 
     def factory(*args, **kwargs):
         kwargs["transport"] = httpx.MockTransport(handler)
-        return real_client(*args, **kwargs)
+        return _REAL_HTTPX_CLIENT(*args, **kwargs)
 
     monkeypatch.setattr(vs.httpx, "Client", factory)
 
@@ -206,3 +208,59 @@ def test_offline_mode_skips_vlm_even_when_key_configured(monkeypatch, gemini_ena
     assert res.status_code == 200
     assert called is False
     assert res.json()["vision_engine"] == "yolov8n-local"
+
+
+def test_anthropic_vlm_filters_unsafe_text_and_never_leaks_key(monkeypatch):
+    fake_ant_key = "sk-ant-fake-key-for-tests-98765"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", fake_ant_key)
+    monkeypatch.setattr(settings, "ANTHROPIC_MODEL", "claude-test-model")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-api-key"] == fake_ant_key
+        return httpx.Response(
+            200,
+            json={"content": [{"type": "text", "text": "Door is 3 meters ahead. Table is nearby."}]},
+        )
+
+    _mock_gemini(monkeypatch, ok_handler)
+    res = client.post("/api/vision/detect", files={"file": ("f.jpg", _jpeg(), "image/jpeg")})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["narration"] == "Table is nearby."
+    assert data["narration_filtered"] == [safety.BLOCKED_REASON_DISTANCE]
+    assert data["vision_engine"] == "claude-test-model"
+
+    def err_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": "invalid"})
+
+    _mock_gemini(monkeypatch, err_handler)
+    res_err = client.post("/api/vision/detect", files={"file": ("f.jpg", _jpeg(), "image/jpeg")})
+    assert res_err.status_code == 200
+    assert fake_ant_key not in res_err.text
+    assert res_err.json()["vlm_error"] == "claude-test-model: HTTP 401"
+
+
+def test_vlm_ocr_mode_returns_text(monkeypatch, gemini_enabled):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Paracetamol 500mg Exp 08/2027"}]}}]},
+        )
+
+    _mock_gemini(monkeypatch, handler)
+    res = client.post(
+        "/api/vision/detect",
+        files={"file": ("label.jpg", _jpeg(), "image/jpeg")},
+        data={"mode": "ocr", "language": "hi"},
+    )
+    assert res.status_code == 200
+    assert "Paracetamol" in res.json()["narration"]
+
+
+def test_sign_upload_limits_and_bad_image(monkeypatch):
+    res_bad = client.post("/api/sign/detect-frame", files={"file": ("bad.jpg", b"not-img", "image/jpeg")})
+    assert res_bad.status_code == 400
+    monkeypatch.setattr(settings, "MAX_IMAGE_MB", 1)
+    big = b"\xff\xd8" + b"0" * (2 * 1024 * 1024)
+    assert client.post("/api/sign/detect-frame", files={"file": ("big.jpg", big, "image/jpeg")}).status_code == 413
