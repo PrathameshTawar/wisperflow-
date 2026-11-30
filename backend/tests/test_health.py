@@ -25,7 +25,8 @@ def test_cors_restricts_unknown_origins():
     assert disallowed.status_code == 200
     assert "access-control-allow-origin" not in disallowed.headers
 
-    allowed = client.get("/api/health", headers={"Origin": "http://localhost:5173"})
-    assert allowed.status_code == 200
-    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
-    assert allowed.headers.get("access-control-allow-credentials") != "true"
+    for origin in ("http://localhost:5173", "http://localhost:3000"):
+        allowed = client.get("/api/health", headers={"Origin": origin})
+        assert allowed.status_code == 200
+        assert allowed.headers.get("access-control-allow-origin") == origin
+        assert allowed.headers.get("access-control-allow-credentials") != "true"
