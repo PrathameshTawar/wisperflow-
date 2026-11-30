@@ -53,6 +53,6 @@ Every cloud capability has a local fallback, so the demo keeps working without k
 
 ## Known limitations / next steps
 
-- `App.tsx` is still a single large component; next step is splitting it into hooks (`useCamera`, `useVisionLoop`, `useVoiceRecorder`) and panels. Types and constants already live in `types.ts` / `constants.ts`.
+- Presentation panels live in `apps/web/src/components/` (`ConsentView`, `HomeView`, `DrishtiView`, `SamvaadView`, `ErrorView`, `SettingsSheet`) with UI translations in `i18n.ts`; next step is extracting camera/audio hooks (`useCamera`, `useVisionLoop`, `useVoiceRecorder`) out of `App.tsx`.
 - Gesture and currency heuristics need a real-photo evaluation set across lighting and skin tones (see `ml/evaluation/`).
 - Add `response_model`s so OpenAPI documents every response shape.
