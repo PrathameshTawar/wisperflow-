@@ -45,11 +45,11 @@ def make_test_wav_bytes(seconds: float = 2.0) -> bytes:
 def benchmark_vision(runs: int = 10):
     img_bytes = make_test_scene_bytes()
     # Warmup
-    last_res = vision_service.analyze_frame(img_bytes, mode="scene")
+    last_res = vision_service.analyze_frame(img_bytes, mode="scene", offline_mode=True)
     times = []
     for _ in range(runs):
         t0 = time.perf_counter()
-        last_res = vision_service.analyze_frame(img_bytes, mode="scene")
+        last_res = vision_service.analyze_frame(img_bytes, mode="scene", offline_mode=True)
         times.append((time.perf_counter() - t0) * 1000.0)
     return {
         "engine": last_res.get("vision_engine", "unknown"),
